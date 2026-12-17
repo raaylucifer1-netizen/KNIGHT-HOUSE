@@ -1,0 +1,132 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Unit = Literal["kg", "box", "piece", "litre"]
+TxnType = Literal["IN", "OUT", "DAMAGE", "ADJUSTMENT", "TRANSFER_OUT", "TRANSFER_IN", "SALE"]
+LocationType = Literal["warehouse", "store"]
+PaymentMode = Literal["CASH", "UPI", "CARD"]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class CategoryCreate(Strict):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class MaterialCreate(Strict):
+    sku_code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=100)
+    unit: Unit
+    min_stock_alert: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    barcode: str | None = Field(None, max_length=64)
+    brand: str | None = Field(None, max_length=100)
+    cost_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    mrp: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+
+
+class MaterialUpdate(Strict):
+    # sku_code and unit are immutable: changing them would rewrite ledger meaning
+    name: str | None = Field(None, min_length=1, max_length=200)
+    category: str | None = Field(None, min_length=1, max_length=100)
+    min_stock_alert: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    barcode: str | None = Field(None, max_length=64)
+    brand: str | None = Field(None, max_length=100)
+    cost_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    mrp: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+
+
+class StockTxnCreate(Strict):
+    client_txn_id: UUID
+    warehouse_id: UUID
+    material_id: UUID
+    txn_type: TxnType
+    quantity: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    party_name: str | None = Field(None, max_length=200)
+    vehicle_no: str | None = Field(None, max_length=32)
+    challan_no: str | None = Field(None, max_length=64)
+    remarks: str | None = Field(None, max_length=500)
+    unit_cost: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+
+    @model_validator(mode="after")
+    def rules(self):
+        if self.txn_type != "ADJUSTMENT" and self.quantity <= 0:
+            raise ValueError("quantity must be greater than 0")
+        if self.txn_type == "ADJUSTMENT" and not self.remarks:
+            raise ValueError("remarks are mandatory for ADJUSTMENT")
+        return self
+
+
+class StockResponse(BaseModel):
+    warehouse_id: UUID
+    warehouse_name: str
+    material_id: UUID
+    sku_code: str
+    name: str
+    category: str
+    unit: Unit
+    barcode: str | None = None
+    brand: str | None = None
+    cost_price: float | None = None
+    mrp: float | None = None
+    selling_price: float | None = None
+    available_qty: float
+    min_stock_alert: float
+    is_low_stock: bool
+    last_updated: datetime
+
+
+class LocationCreate(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=200)
+    location_type: LocationType = "store"
+
+
+class TransferCreate(Strict):
+    from_warehouse_id: UUID
+    to_warehouse_id: UUID
+    material_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    challan_no: str | None = Field(None, max_length=64)
+    remarks: str | None = Field(None, max_length=500)
+    unit_cost: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+
+    @model_validator(mode="after")
+    def distinct_locations(self):
+        if self.from_warehouse_id == self.to_warehouse_id:
+            raise ValueError("Source and destination must be different")
+        return self
+
+
+class SaleItemInput(Strict):
+    material_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    unit_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class SaleCreate(Strict):
+    warehouse_id: UUID
+    customer_name: str | None = Field(None, max_length=120)
+    customer_phone: str | None = Field(None, max_length=20)
+    payment_mode: PaymentMode = "UPI"
+    discount: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    items: list[SaleItemInput] = Field(min_length=1)
+
+
+class LedgerFilter(BaseModel):
+    warehouse_id: UUID | None = None
+    material_id: UUID | None = None
+    txn_type: TxnType | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    mine: bool = False
+    page: int = Field(1, ge=1)
+    page_size: int = Field(25, ge=1, le=100)

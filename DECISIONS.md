@@ -1,0 +1,62 @@
+# KNIGHT (formerly `warehouse-os`) — Product Decisions & Prompt Log
+
+This document tracks all product requirements, user prompts, architectural decisions, and constraints from the beginning of development.
+
+---
+
+## 1. Initial Baseline (Module A: WMS)
+- **Stack**: Next.js 15 (App Router + Tailwind CSS), FastAPI (Python), Supabase (PostgreSQL + Auth + RLS + Realtime).
+- **Roles**: `supervisor` (Floor Entry), `manager` (Operations & SKUs), `owner` (Executive & Audit).
+- **Core Rule**: Append-only immutable `stock_ledger` (`IN`, `OUT`, `DAMAGE`, `ADJUSTMENT`) with PostgreSQL trigger `process_stock_ledger()` atomically updating `current_stock` and blocking negative stock.
+- **Offline Support**: `localStorage` transaction queue (`client_txn_id` idempotency) for floor entries when network drops.
+- **Migration**: `supabase/migrations/001_init_wms.sql`, `supabase/seed.sql`.
+
+---
+
+## 2. DMart-Style Retail & Warehouse Vision
+- **User Decision**: Build a complete retail chain system (like DMart) covering:
+  1. **Warehouses** (bulk inward from suppliers, stock tracking, outward dispatch).
+  2. **Stores** (receiving stock from warehouses, store-level inventory).
+  3. **Customer Billing / POS** (customers buying at stores, generating bills, full sales data).
+  4. **One-Scan Product Details** (all product details stored so a single scan reveals everything).
+
+---
+
+## 3. Mobile Camera Barcode Scan & Unlimited Categories
+- **User Decision**:
+  - Instead of USB barcode guns, use **mobile phone camera** in the browser (`html5-qrcode`) for barcode scanning.
+  - Allow adding **unlimited custom categories** per business/store (`categories` table + inline `+ Add Category` & delete in `MaterialModal`).
+  - Use **Cloudflare Tunnel** (`cloudflared`) for HTTPS mobile access during development before deploying to Vercel.
+  - Add **Retry Camera** option and stable camera lifecycle when camera permissions/hardware fail.
+- **Technical Choice**: Added Next.js `rewrites()` in `frontend/next.config.mjs` to proxy `/api/*` to `127.0.0.1:8000/api/*` so a single Cloudflare Tunnel serves both frontend and backend over HTTPS without CORS or mixed-content issues.
+- **Migration**: `supabase/migrations/002_categories_and_barcode.sql`.
+
+---
+
+## 4. Stores & Warehouse-to-Store Stock Transfers
+- **User Decision**: Support both **Warehouses** and **Stores** (`location_type: 'warehouse' | 'store'`), with `DISPATCHED` → `RECEIVED` stock transfers (`TRANSFER_OUT` / `TRANSFER_IN`).
+- **Implementation**: Owner can create Warehouses & Stores via `LocationsModal`; Manager/Owner can dispatch stock to stores and destination stores can receive stock via `TransfersPanel`.
+- **Migration**: `supabase/migrations/003_stores_and_transfers.sql`.
+
+---
+
+## 5. Rebrand to KNIGHT, Minimalist UI & Store POS
+- **User Decision**:
+  - Rename application to **KNIGHT**.
+  - Keep UI **clean, minimalist, and dark-themed**.
+  - Build **Store POS** (`/pos`) for customer billing with barcode scan, cart, discount, payment mode (`UPI`, `CASH`, `CARD`), and `SALE` ledger deduction.
+- **Migration**: `supabase/migrations/004_store_pos.sql`.
+
+---
+
+## 6. End-to-End Pricing, Margin Tracking & Visibility Constraints
+- **User Decision**:
+  - Track **Cost Price (CP)**, **MRP**, **Selling Price (SP)**, **Discount from MRP**, and **Profit** across all levels:
+    - Product Master (`materials.cost_price`, `mrp`, `selling_price`).
+    - Stock Inward (`stock_ledger.unit_cost`).
+    - Store POS (`sales_items.cost_price`, `mrp`, `unit_price`, `discount_amount`, `profit`).
+  - **Strict Visibility Constraint**: Hide pricing wherever it is not required:
+    - **Supervisor** (floor staff) never sees `cost_price`, `mrp`, or `selling_price` in API responses or UI (`ProductLookupModal` / `QuickTxnDrawer`).
+    - **POS Cashier/Customer** sees `MRP`, `SP`, and `Discount`, never `cost_price` or `profit`.
+    - **Manager & Owner** see full `CP / MRP / SP` and `Today Profit`.
+- **Migration**: `supabase/migrations/005_pricing_and_margins.sql`.

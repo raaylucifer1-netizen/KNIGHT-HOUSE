@@ -1,0 +1,93 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from postgrest.exceptions import APIError
+from supabase import AsyncClient
+
+from ..core.database import get_db
+from ..core.security import CurrentUser, get_current_user, require_roles, scoped_warehouse
+from ..schemas.wms import MaterialCreate, MaterialUpdate
+from ..services.wms_service import fetch_all
+
+router = APIRouter(prefix="/api/materials", tags=["materials"])
+editors = require_roles(["manager", "owner"])
+
+
+async def _ensure_category(db: AsyncClient, name: str | None):
+    if name:
+        await db.table("categories").upsert({"name": name}, on_conflict="name").execute()
+
+
+def _redact_pricing(mat: dict, role: str) -> dict:
+    if role == "supervisor":
+        return {k: v for k, v in mat.items() if k not in ("cost_price", "mrp", "selling_price")}
+    return mat
+
+
+@router.get("")
+async def list_materials(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    rows = await fetch_all(lambda: db.table("materials").select("*").order("sku_code"))
+    return [_redact_pricing(r, user.role) for r in rows]
+
+
+@router.get("/barcode/{code}")
+async def lookup_by_barcode(code: str, warehouse_id: UUID | None = None,
+                            user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    clean = code.strip()
+    res = await db.table("materials").select("*").eq("barcode", clean).limit(1).execute()
+    if not res.data:
+        res = await db.table("materials").select("*").eq("sku_code", clean).limit(1).execute()
+    if not res.data:
+        raise HTTPException(404, f"No product found for barcode '{clean}'")
+    mat = res.data[0]
+    wh = scoped_warehouse(user, warehouse_id)
+    sq = db.table("current_stock").select("warehouse_id,available_qty,last_updated,warehouses(name)").eq("material_id", mat["id"])
+    if wh:
+        sq = sq.eq("warehouse_id", str(wh))
+    stock_rows = (await sq.execute()).data
+    return {
+        "material": _redact_pricing(mat, user.role),
+        "stock": [
+            {
+                "warehouse_id": s["warehouse_id"],
+                "warehouse_name": s["warehouses"]["name"],
+                "available_qty": s["available_qty"],
+                "last_updated": s["last_updated"],
+            }
+            for s in stock_rows
+        ],
+    }
+
+
+@router.post("", status_code=201, dependencies=[Depends(editors)])
+async def create_material(body: MaterialCreate, db: AsyncClient = Depends(get_db)):
+    payload = body.model_dump(mode="json")
+    if payload.get("barcode") == "":
+        payload["barcode"] = None
+    try:
+        await _ensure_category(db, payload.get("category"))
+        return (await db.table("materials").insert(payload).execute()).data[0]
+    except APIError as e:
+        if e.code == "23505":
+            msg = (e.message or "").lower()
+            raise HTTPException(409, "Barcode already assigned to another product" if "barcode" in msg else "SKU code already exists")
+        raise
+
+
+@router.patch("/{material_id}", dependencies=[Depends(editors)])
+async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncClient = Depends(get_db)):
+    changes = body.model_dump(mode="json", exclude_unset=True)
+    if "barcode" in changes and changes["barcode"] == "":
+        changes["barcode"] = None
+    if not changes:
+        raise HTTPException(400, "Nothing to update")
+    try:
+        await _ensure_category(db, changes.get("category"))
+        res = await db.table("materials").update(changes).eq("id", str(material_id)).execute()
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, "Barcode already assigned to another product")
+        raise
+    if not res.data:
+        raise HTTPException(404, "Material not found")
+    return res.data[0]

@@ -1,0 +1,72 @@
+import asyncio
+from functools import lru_cache
+from uuid import UUID
+
+import jwt
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
+from supabase import AsyncClient
+
+from .config import get_settings
+from .database import get_db
+
+bearer = HTTPBearer(auto_error=False)
+
+
+class CurrentUser(BaseModel):
+    id: UUID
+    full_name: str
+    role: str
+    warehouse_id: UUID | None = None
+
+
+@lru_cache
+def jwks_client() -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(f"{get_settings().SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json")
+
+
+def decode_token(token: str) -> dict:
+    alg = jwt.get_unverified_header(token).get("alg")
+    if alg == "HS256" and get_settings().SUPABASE_JWT_SECRET:
+        key = get_settings().SUPABASE_JWT_SECRET
+    elif alg in ("ES256", "RS256"):
+        key = jwks_client().get_signing_key_from_jwt(token).key
+    else:
+        raise jwt.InvalidAlgorithmError("Unsupported algorithm")
+    return jwt.decode(token, key, algorithms=[alg], audience="authenticated",
+                      options={"require": ["exp", "sub"]})
+
+
+async def get_current_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: AsyncClient = Depends(get_db),
+) -> CurrentUser:
+    if creds is None:
+        raise HTTPException(401, "Missing bearer token")
+    try:
+        claims = await asyncio.to_thread(decode_token, creds.credentials)
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Invalid or expired token")
+    res = await db.table("profiles").select("id,full_name,role,warehouse_id").eq("id", claims["sub"]).execute()
+    if not res.data:
+        raise HTTPException(403, "No profile assigned to this account")
+    return CurrentUser(**res.data[0])
+
+
+def require_roles(roles: list[str]):
+    async def dependency(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if user.role not in roles:
+            raise HTTPException(403, "Insufficient role")
+        return user
+
+    return dependency
+
+
+def scoped_warehouse(user: CurrentUser, requested: UUID | None) -> UUID | None:
+    """Owners may query any or all warehouses; everyone else is pinned to their own."""
+    if user.role == "owner":
+        return requested
+    if requested and requested != user.warehouse_id:
+        raise HTTPException(403, "Warehouse not assigned to you")
+    return user.warehouse_id
