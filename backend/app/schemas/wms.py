@@ -121,6 +121,20 @@ class SaleCreate(Strict):
     items: list[SaleItemInput] = Field(min_length=1)
 
 
+class StaffCreate(Strict):
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=6, max_length=128)
+    full_name: str = Field(min_length=1, max_length=120)
+    role: Literal["supervisor", "manager", "owner", "cashier"]
+    warehouse_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def require_warehouse(self):
+        if self.role != "owner" and not self.warehouse_id:
+            raise ValueError("warehouse_id is required for non-owner roles")
+        return self
+
+
 class LedgerFilter(BaseModel):
     warehouse_id: UUID | None = None
     material_id: UUID | None = None

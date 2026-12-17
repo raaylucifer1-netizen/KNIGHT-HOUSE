@@ -70,3 +70,10 @@ This document tracks all product requirements, user prompts, architectural decis
   - Added `cashier: "/pos"` in `ROLE_HOME` and `ACCESS` in `middleware.ts`.
   - Redacted `cost_price` from `cashier` API responses in `materials.py` and `pos.py`.
 - **Migration**: `supabase/migrations/006_cashier_role.sql`.
+- Verified Cashier account: `cashier@store.com` (`Nitin`, role `cashier`, assigned to `Bhopal Central`).
+
+---
+
+## 8. Owner Profit Analytics & In-App Staff Management
+- **Owner Analytics**: Added `GET /api/reports/analytics` and `OwnerAnalyticsPanel` showing Total Revenue, Net Profit, Margin %, Discount given, Store-wise Sales & Profit, and Top Products.
+- **In-App Staff Management**: Added `GET/POST /api/auth/staff` and `StaffModal` so Owner can create Cashiers, Supervisors, Managers, and Owners directly from the app without using Supabase SQL Editor.
