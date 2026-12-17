@@ -7,7 +7,7 @@ const ACCESS: Record<string, Role[]> = {
   "/supervisor": ["supervisor"],
   "/manager": ["manager", "owner"],
   "/owner": ["owner"],
-  "/pos": ["supervisor", "manager", "owner"],
+  "/pos": ["cashier", "supervisor", "manager", "owner"],
 };
 
 export async function middleware(req: NextRequest) {

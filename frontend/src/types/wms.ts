@@ -1,10 +1,10 @@
-export type Role = "supervisor" | "manager" | "owner";
+export type Role = "supervisor" | "manager" | "owner" | "cashier";
 export type TxnType = "IN" | "OUT" | "DAMAGE" | "ADJUSTMENT" | "TRANSFER_OUT" | "TRANSFER_IN" | "SALE";
 export type LocationType = "warehouse" | "store";
 export type PaymentMode = "CASH" | "UPI" | "CARD";
 export type Unit = "kg" | "box" | "piece" | "litre";
 
-export const ROLE_HOME: Record<Role, string> = { supervisor: "/supervisor", manager: "/manager", owner: "/owner" };
+export const ROLE_HOME: Record<Role, string> = { supervisor: "/supervisor", manager: "/manager", owner: "/owner", cashier: "/pos" };
 
 export interface Profile { id: string; full_name: string; role: Role; warehouse_id: string | null }
 export interface Warehouse { id: string; name: string; location: string; location_type?: LocationType }

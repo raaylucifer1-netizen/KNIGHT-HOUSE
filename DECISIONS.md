@@ -60,3 +60,13 @@ This document tracks all product requirements, user prompts, architectural decis
     - **POS Cashier/Customer** sees `MRP`, `SP`, and `Discount`, never `cost_price` or `profit`.
     - **Manager & Owner** see full `CP / MRP / SP` and `Today Profit`.
 - **Migration**: `supabase/migrations/005_pricing_and_margins.sql`.
+
+---
+
+## 7. Dedicated Cashier Role & POS Dashboard
+- **User Decision**: Add a dedicated `cashier` role so store cashiers log in directly to the Store POS (`/pos`) dashboard, operate billing from there, and cannot access warehouse floor/ops/audit pages or see `cost_price` / `profit`.
+- **Implementation**:
+  - Added `'cashier'` to `user_role` enum and restricted `cashier` to `SALE` transactions in `process_stock_ledger()`.
+  - Added `cashier: "/pos"` in `ROLE_HOME` and `ACCESS` in `middleware.ts`.
+  - Redacted `cost_price` from `cashier` API responses in `materials.py` and `pos.py`.
+- **Migration**: `supabase/migrations/006_cashier_role.sql`.
