@@ -1,10 +1,12 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ..core.database import get_db
 from ..core.security import CurrentUser, get_current_user, require_roles
-from ..schemas.wms import LocationCreate, StaffCreate
+from ..schemas.wms import LocationCreate, StaffCreate, StaffUpdate
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -40,7 +42,23 @@ async def create_location(body: LocationCreate, db: AsyncClient = Depends(get_db
 
 @router.get("/staff", dependencies=[Depends(require_roles(["owner"]))])
 async def list_staff(db: AsyncClient = Depends(get_db)):
-    return (await db.table("profiles").select("id,full_name,role,warehouse_id,created_at,warehouses(name)").order("created_at", desc=True).execute()).data
+    profiles = (await db.table("profiles").select("id,full_name,role,warehouse_id,created_at,warehouses(name)").order("created_at", desc=True).execute()).data
+    users = await db.auth.admin.list_users()
+    user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}
+    return [{**p, **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
+
+
+@router.patch("/staff/{user_id}", dependencies=[Depends(require_roles(["owner"]))])
+async def update_staff(user_id: UUID, body: StaffUpdate, db: AsyncClient = Depends(get_db)):
+    changes = body.model_dump(mode="json", exclude_unset=True)
+    if changes.get("role") == "owner":
+        changes["warehouse_id"] = None
+    if not changes:
+        raise HTTPException(400, "Nothing to update")
+    res = await db.table("profiles").update(changes).eq("id", str(user_id)).execute()
+    if not res.data:
+        raise HTTPException(404, "Staff member not found")
+    return res.data[0]
 
 
 @router.post("/staff", status_code=201, dependencies=[Depends(require_roles(["owner"]))])

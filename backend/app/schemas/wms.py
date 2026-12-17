@@ -135,6 +135,11 @@ class StaffCreate(Strict):
         return self
 
 
+class StaffUpdate(Strict):
+    role: Literal["supervisor", "manager", "owner", "cashier"] | None = None
+    warehouse_id: UUID | None = None
+
+
 class LedgerFilter(BaseModel):
     warehouse_id: UUID | None = None
     material_id: UUID | None = None

@@ -77,3 +77,11 @@ This document tracks all product requirements, user prompts, architectural decis
 ## 8. Owner Profit Analytics & In-App Staff Management
 - **Owner Analytics**: Added `GET /api/reports/analytics` and `OwnerAnalyticsPanel` showing Total Revenue, Net Profit, Margin %, Discount given, Store-wise Sales & Profit, and Top Products.
 - **In-App Staff Management**: Added `GET/POST /api/auth/staff` and `StaffModal` so Owner can create Cashiers, Supervisors, Managers, and Owners directly from the app without using Supabase SQL Editor.
+
+---
+
+## 9. Owner Employees & Cashiers Directory
+- **User Decision**: Owner dashboard should have a dedicated view to inspect and manage all employees and cashiers in one place (with each employee/cashier having their own separate login).
+- **Implementation**:
+  - Enhanced `GET /api/auth/staff` to include login `email` and `last_sign_in_at` from Supabase Auth, plus `PATCH /api/auth/staff/{user_id}` to reassign role or store/warehouse.
+  - Organized `/owner` into clean tabs (`Overview & Profit`, `Employees & Cashiers`, `Transfers`, `Audit Log`) with `OwnerEmployeesPanel` for searching, filtering by role/site, and updating staff assignments.
