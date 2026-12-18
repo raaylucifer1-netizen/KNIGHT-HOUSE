@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { LogIn, Shield } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -43,6 +44,9 @@ export default function LoginPage() {
         <label className="block"><span className="label">Password</span><input className="input" name="password" type="password" required autoComplete="current-password" /></label>
         {error && <p role="alert" className="text-sm text-crit">{error}</p>}
         <button className="btn min-h-[56px] w-full" disabled={busy}><LogIn size={18} />{busy ? "Signing in" : "Sign in"}</button>
+        <p className="text-center text-xs text-muted">
+          New business? <Link href="/signup" className="text-ok hover:underline">Create Owner Account</Link>
+        </p>
       </form>
     </main>
   );

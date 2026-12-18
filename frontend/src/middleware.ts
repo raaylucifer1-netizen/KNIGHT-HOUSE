@@ -31,14 +31,15 @@ export async function middleware(req: NextRequest) {
   };
 
   const path = req.nextUrl.pathname;
+  const isPublic = path === "/login" || path === "/signup" || path === "/join";
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return path === "/login" ? res : go("/login");
+  if (!user) return isPublic ? res : go("/login");
 
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (!profile) return path === "/login" ? res : go("/login?error=no-profile");
+  if (!profile) return isPublic ? res : go("/login?error=no-profile");
 
   const role = profile.role as Role;
-  if (path === "/login" || path === "/") return go(ROLE_HOME[role]);
+  if (isPublic || path === "/") return go(ROLE_HOME[role]);
   const rule = Object.entries(ACCESS).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
   return rule && !rule[1].includes(role) ? go(ROLE_HOME[role]) : res;
 }

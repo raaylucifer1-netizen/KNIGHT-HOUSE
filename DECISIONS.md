@@ -123,3 +123,12 @@ This document tracks all product requirements, user prompts, architectural decis
   - **Daily Attendance Sheet & Shifts** (Manager & Owner): Date/Role/Store filters, manual status marking (`P/H/A/L`), shift management.
   - **Salary & Payroll** (Owner only): Monthly base salary, shift assignment, attendance-based net payable calculation, and `PAID`/`PENDING` tracking.
 - **Migration**: `supabase/migrations/008_hrms_attendance_shifts_salary.sql`.
+
+---
+
+## 14. Self-Service Owner Signup, Real-Email Validation & Employee Invite Links
+- **User Decision**:
+  - New business owners can self-register at `/signup` with their own real email + password + initial warehouse (`owner_id` isolation).
+  - Owners can generate role-scoped **Invite Links** (`/join?token=...`) so employees/cashiers set their own real email and password.
+  - **Real Email Enforcement**: `validate_real_email()` blocks disposable/fake/local domains, validates DNS/MX, and uses Supabase `sign_up` email verification so users must verify their real Google/Microsoft/Yahoo/company inbox.
+- **Migration**: `supabase/migrations/009_signup_and_invites.sql`.

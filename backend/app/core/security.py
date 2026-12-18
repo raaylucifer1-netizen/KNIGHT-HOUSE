@@ -1,4 +1,6 @@
 import asyncio
+import re
+import socket
 from functools import lru_cache
 from uuid import UUID
 
@@ -14,11 +16,38 @@ from .database import get_db
 bearer = HTTPBearer(auto_error=False)
 
 
+TRUSTED_PROVIDERS = {
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "yahoo.com", "yahoo.in", "yahoo.co.in", "icloud.com", "me.com",
+    "proton.me", "protonmail.com", "zoho.com", "zoho.in", "aol.com", "rediffmail.com",
+}
+BLOCKED_DOMAINS = {
+    "mailinator.com", "tempmail.com", "guerrillamail.com", "yopmail.com", "10minutemail.com",
+    "trashmail.com", "fakeinbox.com", "throwawaymail.com", "getnada.com", "dispostable.com",
+}
+
+
+def validate_real_email(email: str) -> str:
+    clean = email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean):
+        raise HTTPException(400, "Enter a valid email address")
+    domain = clean.rsplit("@", 1)[1]
+    if domain in BLOCKED_DOMAINS or domain.endswith((".local", ".test", ".example", ".invalid")):
+        raise HTTPException(400, "Temporary or fake email domains are not allowed. Use your real Google, Microsoft, Yahoo, or company email.")
+    if domain not in TRUSTED_PROVIDERS:
+        try:
+            socket.getaddrinfo(domain, None)
+        except socket.gaierror:
+            raise HTTPException(400, f"Email domain '{domain}' could not be verified. Use a real email provider.")
+    return clean
+
+
 class CurrentUser(BaseModel):
     id: UUID
     full_name: str
     role: str
     warehouse_id: UUID | None = None
+    owner_id: UUID | None = None
 
 
 @lru_cache
@@ -48,7 +77,7 @@ async def get_current_user(
         claims = await asyncio.to_thread(decode_token, creds.credentials)
     except jwt.PyJWTError:
         raise HTTPException(401, "Invalid or expired token")
-    res = await db.table("profiles").select("id,full_name,role,warehouse_id").eq("id", claims["sub"]).execute()
+    res = await db.table("profiles").select("id,full_name,role,warehouse_id,owner_id").eq("id", claims["sub"]).execute()
     if not res.data:
         raise HTTPException(403, "No profile assigned to this account")
     return CurrentUser(**res.data[0])

@@ -145,6 +145,25 @@ class StaffUpdate(Strict):
     warehouse_id: UUID | None = None
 
 
+class OwnerSignup(Strict):
+    full_name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=6, max_length=128)
+    business_name: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=200)
+
+
+class InviteCreate(Strict):
+    role: Literal["supervisor", "manager", "cashier"]
+    warehouse_id: UUID
+
+
+class InviteAccept(Strict):
+    full_name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=6, max_length=128)
+
+
 class ShiftCreate(Strict):
     name: str = Field(min_length=1, max_length=80)
     start_time: str = Field(pattern=r"^\d{2}:\d{2}(:\d{2})?$")
