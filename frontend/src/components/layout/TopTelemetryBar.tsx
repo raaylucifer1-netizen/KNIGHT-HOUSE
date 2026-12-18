@@ -48,6 +48,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
           </>
         )}
         <Link href="/pos" className={linkCls("/pos")}>POS</Link>
+        <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>
         <span className="hidden text-xs text-muted lg:inline">· {profile.full_name}</span>
         <button onClick={signOut} className="btn ml-1 px-2.5" aria-label="Sign out"><LogOut size={15} /></button>

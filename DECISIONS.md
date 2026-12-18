@@ -114,3 +114,12 @@ This document tracks all product requirements, user prompts, architectural decis
   - Shows store remaining stock, warehouse available stock to fulfill, one-click **Dispatch**, and **Supplier Reorder Alerts** when warehouse stock also needs procurement.
   - One-click **SKU & HSN auto-generation** in `MaterialModal`.
 - **Implementation**: Added `GET /api/transfers/replenishment` in `transfers.py` and `ReplenishmentPanel.tsx` in `/manager`.
+
+---
+
+## 13. Module B — HRMS (Attendance, Shifts & Salary Tracking)
+- **User Decision**: Build Module B (HRMS) with clear visibility and strict role-based segregation:
+  - **My Attendance & Shift** (All employees): Self check-in/check-out, assigned shift timing, 14-day log, own salary slips.
+  - **Daily Attendance Sheet & Shifts** (Manager & Owner): Date/Role/Store filters, manual status marking (`P/H/A/L`), shift management.
+  - **Salary & Payroll** (Owner only): Monthly base salary, shift assignment, attendance-based net payable calculation, and `PAID`/`PENDING` tracking.
+- **Migration**: `supabase/migrations/008_hrms_attendance_shifts_salary.sql`.

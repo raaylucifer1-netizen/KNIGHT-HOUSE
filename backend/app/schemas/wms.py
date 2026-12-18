@@ -145,6 +145,34 @@ class StaffUpdate(Strict):
     warehouse_id: UUID | None = None
 
 
+class ShiftCreate(Strict):
+    name: str = Field(min_length=1, max_length=80)
+    start_time: str = Field(pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    end_time: str = Field(pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    warehouse_id: UUID | None = None
+
+
+class AttendanceMark(Strict):
+    user_id: UUID
+    work_date: date
+    status: Literal["PRESENT", "HALF_DAY", "ABSENT", "LEAVE"]
+    shift_id: UUID | None = None
+    notes: str | None = Field(None, max_length=300)
+
+
+class PayrollConfigUpdate(Strict):
+    shift_id: UUID | None = None
+    monthly_salary: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    working_days_per_month: int = Field(26, ge=1, le=31)
+
+
+class SalaryPayInput(Strict):
+    user_id: UUID
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+    bonus: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    deductions: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+
+
 class LedgerFilter(BaseModel):
     warehouse_id: UUID | None = None
     material_id: UUID | None = None
