@@ -85,6 +85,8 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
       cost_price: numOrNull(f.cost_price),
       mrp: numOrNull(f.mrp),
       selling_price: numOrNull(f.selling_price),
+      gst_rate: f.gst_rate.trim() === "" ? 0 : Number(f.gst_rate),
+      hsn_code: f.hsn_code.trim() || null,
     };
     try {
       if (editing) await api.patch(`/api/materials/${editing.id}`, common);
@@ -156,6 +158,8 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
           <label><span className="label">Cost Price / CP (₹)</span><input className="input num" name="cost_price" type="number" min="0" step="0.01" defaultValue={editing?.cost_price ?? ""} placeholder="Purchase cost" /></label>
           <label><span className="label">MRP (₹)</span><input className="input num" name="mrp" type="number" min="0" step="0.01" defaultValue={editing?.mrp ?? ""} placeholder="Max retail price" /></label>
           <label><span className="label">Selling Price / SP (₹)</span><input className="input num" name="selling_price" type="number" min="0" step="0.01" defaultValue={editing?.selling_price ?? ""} placeholder="Defaults to MRP" /></label>
+          <label><span className="label">GST %</span><input className="input num" name="gst_rate" type="number" min="0" max="100" step="0.01" defaultValue={editing?.gst_rate ?? 0} /></label>
+          <label><span className="label">HSN Code</span><input className="input num" name="hsn_code" maxLength={20} defaultValue={editing?.hsn_code ?? ""} placeholder="Optional" /></label>
 
           <div className="flex items-end gap-2 sm:col-span-2">
             <button className="btn flex-1" disabled={busy}>{editing ? "Save changes" : "Add Product"}</button>

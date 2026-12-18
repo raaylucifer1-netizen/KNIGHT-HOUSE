@@ -96,3 +96,12 @@ This document tracks all product requirements, user prompts, architectural decis
   - Manager Portal: `https://knight-house-manager.vercel.app`
   - Supervisor Portal: `https://knight-house-supervisor.vercel.app`
   - Cashier POS Portal: `https://knight-house-pos.vercel.app`
+
+---
+
+## 11. Customer Profiles (by Phone), GST (CGST/SGST) & Receipt Print / WhatsApp / SMS
+- **User Decision**:
+  - Cashier enters customer's **phone number** first; system looks up or auto-creates a **customer profile** (`customers` table) and records all future purchases (`visits_count`, `total_spent`, `customer_id`).
+  - Automatic **CGST / SGST** calculation from product `gst_rate` + **Extra Charges** (e.g. carry bag).
+  - **80mm Thermal / PDF Receipt Print** (`ReceiptModal.tsx`) + **Free WhatsApp (`wa.me`) & SMS (`sms:`)** bill sharing directly from the receipt modal.
+- **Migration**: `supabase/migrations/007_customers_and_gst.sql`.

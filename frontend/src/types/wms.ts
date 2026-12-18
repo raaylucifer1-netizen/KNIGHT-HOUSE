@@ -19,7 +19,8 @@ export interface TransferRow {
 export interface Category { id: string; name: string }
 export interface Material {
   id: string; sku_code: string; name: string; category: string; unit: Unit; min_stock_alert: number;
-  barcode?: string | null; brand?: string | null; cost_price?: number | null; mrp?: number | null; selling_price?: number | null;
+  barcode?: string | null; brand?: string | null; cost_price?: number | null; mrp?: number | null;
+  selling_price?: number | null; gst_rate?: number; hsn_code?: string | null;
 }
 export interface BarcodeLookupResult {
   material: Material;
@@ -39,11 +40,19 @@ export interface LedgerRow {
 }
 export interface LedgerPage { items: LedgerRow[]; total: number; page: number; page_size: number }
 export interface SaleInvoice {
-  id: string; invoice_no: string; warehouse_id: string; customer_name: string | null;
-  customer_phone: string | null; payment_mode: PaymentMode; subtotal: number;
-  discount: number; total_amount: number; created_at: string;
-  warehouses?: { name: string }; profiles?: { full_name: string };
-  sales_items?: { id: string; quantity: number; unit_price: number; line_total: number; materials: { sku_code: string; name: string; unit: Unit } }[];
+  id: string; invoice_no: string; warehouse_id: string; customer_id?: string | null;
+  customer_name: string | null; customer_phone: string | null; payment_mode: PaymentMode;
+  subtotal: number; discount: number; extra_charges?: number; taxable_amount?: number;
+  cgst_amount?: number; sgst_amount?: number; total_amount: number; created_at: string;
+  warehouses?: { name: string; location?: string }; profiles?: { full_name: string };
+  sales_items?: {
+    id: string; quantity: number; unit_price: number; mrp?: number; discount_amount?: number;
+    gst_rate?: number; cgst_amount?: number; sgst_amount?: number; line_total: number;
+    materials: { sku_code: string; name: string; unit: Unit; hsn_code?: string | null };
+  }[];
+}
+export interface CustomerProfile {
+  id: string; phone: string; name: string | null; visits_count: number; total_spent: number; last_visit_at: string | null;
 }
 export interface SalesResponse { items: SaleInvoice[]; today_revenue: number; today_bills: number; today_profit?: number }
 export interface DeadStockRow {

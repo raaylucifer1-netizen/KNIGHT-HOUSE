@@ -30,6 +30,8 @@ class MaterialCreate(Strict):
     cost_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     mrp: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     selling_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    gst_rate: Decimal = Field(Decimal("0"), ge=0, le=100, max_digits=5, decimal_places=2)
+    hsn_code: str | None = Field(None, max_length=20)
 
 
 class MaterialUpdate(Strict):
@@ -42,6 +44,8 @@ class MaterialUpdate(Strict):
     cost_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     mrp: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     selling_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    gst_rate: Decimal | None = Field(None, ge=0, le=100, max_digits=5, decimal_places=2)
+    hsn_code: str | None = Field(None, max_length=20)
 
 
 class StockTxnCreate(Strict):
@@ -118,6 +122,7 @@ class SaleCreate(Strict):
     customer_phone: str | None = Field(None, max_length=20)
     payment_mode: PaymentMode = "UPI"
     discount: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    extra_charges: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     items: list[SaleItemInput] = Field(min_length=1)
 
 

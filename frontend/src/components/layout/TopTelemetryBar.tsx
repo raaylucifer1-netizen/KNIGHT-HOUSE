@@ -30,7 +30,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
     `rounded-md px-2 py-1 text-xs font-medium transition-colors ${pathname === href ? "bg-field text-ink" : "text-muted hover:text-ink"}`;
 
   return (
-    <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-line bg-panel/90 px-4 backdrop-blur">
+    <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-line bg-panel/90 px-4 backdrop-blur print:hidden">
       <div className="flex items-center gap-2">
         <Shield size={18} className="text-ok" />
         <span className="font-mono text-sm font-bold tracking-wider">KNIGHT</span>
