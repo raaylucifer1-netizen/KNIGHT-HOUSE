@@ -44,4 +44,4 @@ export async function middleware(req: NextRequest) {
   return rule && !rule[1].includes(role) ? go(ROLE_HOME[role]) : res;
 }
 
-export const config = { matcher: ["/((?!_next|favicon.ico|manifest.json|icon.svg).*)"] };
+export const config = { matcher: ["/((?!api|_next|favicon.ico|manifest.json|icon.svg).*)"] };

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { LogIn, Shield } from "lucide-react";
+import { LogIn, Shield, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
@@ -36,9 +36,14 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen place-items-center p-4">
       <form onSubmit={submit} className="panel w-full max-w-sm space-y-5 p-6">
-        <div className="space-y-1">
-          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KNIGHT</h1>
-          <p className="text-xs text-muted">Warehouse &amp; Retail Operations</p>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KNIGHT</h1>
+            <p className="text-xs text-muted">Warehouse &amp; Retail Operations</p>
+          </div>
+          <Link href="/signup" className="btn min-h-[34px] border-ok/60 px-2.5 text-xs text-ok">
+            <UserPlus size={14} /> New Account
+          </Link>
         </div>
         <label className="block"><span className="label">Email</span><input className="input" name="email" type="email" required autoComplete="username" /></label>
         <label className="block"><span className="label">Password</span><input className="input" name="password" type="password" required autoComplete="current-password" /></label>
