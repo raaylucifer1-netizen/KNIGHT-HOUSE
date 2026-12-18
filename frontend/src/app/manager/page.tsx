@@ -8,6 +8,7 @@ import LedgerHistoryTable from "@/components/wms/LedgerHistoryTable";
 import LiveInventoryTable from "@/components/wms/LiveInventoryTable";
 import MaterialModal from "@/components/wms/MaterialModal";
 import ProductLookupModal from "@/components/wms/ProductLookupModal";
+import ReplenishmentPanel from "@/components/wms/ReplenishmentPanel";
 import TransfersPanel from "@/components/wms/TransfersPanel";
 import { api, query, today } from "@/lib/api";
 import { useStock } from "@/lib/useStock";
@@ -15,7 +16,7 @@ import type { LedgerPage } from "@/types/wms";
 
 function Operations() {
   const { stock, materials, live, version, reload, error } = useStock();
-  const [tab, setTab] = useState<"inventory" | "ledger" | "transfers">("inventory");
+  const [tab, setTab] = useState<"inventory" | "replenishment" | "transfers" | "ledger">("inventory");
   const [modal, setModal] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [lookupCode, setLookupCode] = useState<string | null>(null);
@@ -37,15 +38,16 @@ function Operations() {
       </div>
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        {(["inventory", "ledger", "transfers"] as const).map((t) => (
+        {(["inventory", "replenishment", "transfers", "ledger"] as const).map((t) => (
           <button key={t} className={`btn capitalize ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>{t}</button>
         ))}
         <button className="btn ml-auto" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
         <button className="btn" onClick={() => setModal(true)}><PackagePlus size={16} /> Materials</button>
       </div>
       {tab === "inventory" && <LiveInventoryTable rows={stock} live={live} />}
-      {tab === "ledger" && <LedgerHistoryTable materials={materials} version={version} />}
+      <ReplenishmentPanel version={version} onDispatched={reload} showTable={tab === "replenishment"} />
       {tab === "transfers" && <TransfersPanel materials={materials} onChanged={reload} />}
+      {tab === "ledger" && <LedgerHistoryTable materials={materials} version={version} />}
       {modal && <MaterialModal materials={materials} onClose={() => setModal(false)} onSaved={reload} />}
       {scanning && (
         <BarcodeScannerModal

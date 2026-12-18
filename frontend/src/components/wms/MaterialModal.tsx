@@ -1,5 +1,5 @@
 "use client";
-import { Camera, Plus, Trash2, X } from "lucide-react";
+import { Camera, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, qty } from "@/lib/api";
 import type { Category, Material } from "@/types/wms";
@@ -14,6 +14,8 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
   const [newCat, setNewCat] = useState("");
   const [addingCat, setAddingCat] = useState(false);
   const [barcode, setBarcode] = useState("");
+  const [hsnCode, setHsnCode] = useState("");
+  const [skuCode, setSkuCode] = useState("");
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,6 +40,8 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
 
   useEffect(() => {
     setBarcode(editing?.barcode ?? "");
+    setHsnCode(editing?.hsn_code ?? "");
+    setSkuCode(editing?.sku_code ?? "");
     if (editing?.category) setSelectedCat(editing.category);
   }, [editing]);
 
@@ -86,13 +90,15 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
       mrp: numOrNull(f.mrp),
       selling_price: numOrNull(f.selling_price),
       gst_rate: f.gst_rate.trim() === "" ? 0 : Number(f.gst_rate),
-      hsn_code: f.hsn_code.trim() || null,
+      hsn_code: hsnCode.trim() || null,
     };
     try {
       if (editing) await api.patch(`/api/materials/${editing.id}`, common);
-      else await api.post("/api/materials", { ...common, sku_code: f.sku_code, unit: f.unit });
+      else await api.post("/api/materials", { ...common, sku_code: skuCode.trim(), unit: f.unit });
       form.reset();
       setBarcode("");
+      setHsnCode("");
+      setSkuCode("");
       setEditing(null);
       onSaved();
     } catch (err) {
@@ -110,7 +116,17 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
         </div>
 
         <form key={editing?.id ?? "new"} onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-          <label><span className="label">SKU code</span><input className="input num" name="sku_code" required maxLength={64} defaultValue={editing?.sku_code} disabled={!!editing} /></label>
+          <div>
+            <span className="label">SKU code</span>
+            <div className="flex gap-1">
+              <input className="input num flex-1" value={skuCode} onChange={(e) => setSkuCode(e.target.value)} required maxLength={64} disabled={!!editing} placeholder="e.g. KNT-1042" />
+              {!editing && (
+                <button type="button" className="btn px-2.5" title="Auto-generate SKU" onClick={() => setSkuCode(`KNT-${Math.floor(1000 + Math.random() * 9000)}`)}>
+                  <Sparkles size={15} />
+                </button>
+              )}
+            </div>
+          </div>
           <label><span className="label">Name</span><input className="input" name="name" required maxLength={200} defaultValue={editing?.name} /></label>
 
           <div>
@@ -159,7 +175,15 @@ export default function MaterialModal({ materials, onClose, onSaved }: {
           <label><span className="label">MRP (₹)</span><input className="input num" name="mrp" type="number" min="0" step="0.01" defaultValue={editing?.mrp ?? ""} placeholder="Max retail price" /></label>
           <label><span className="label">Selling Price / SP (₹)</span><input className="input num" name="selling_price" type="number" min="0" step="0.01" defaultValue={editing?.selling_price ?? ""} placeholder="Defaults to MRP" /></label>
           <label><span className="label">GST %</span><input className="input num" name="gst_rate" type="number" min="0" max="100" step="0.01" defaultValue={editing?.gst_rate ?? 0} /></label>
-          <label><span className="label">HSN Code</span><input className="input num" name="hsn_code" maxLength={20} defaultValue={editing?.hsn_code ?? ""} placeholder="Optional" /></label>
+          <div>
+            <span className="label">HSN Code</span>
+            <div className="flex gap-1">
+              <input className="input num flex-1" value={hsnCode} onChange={(e) => setHsnCode(e.target.value)} maxLength={20} placeholder="e.g. 210690" />
+              <button type="button" className="btn px-2.5" title="Generate HSN" onClick={() => setHsnCode(String(Math.floor(100000 + Math.random() * 899999)))}>
+                <Sparkles size={15} />
+              </button>
+            </div>
+          </div>
 
           <div className="flex items-end gap-2 sm:col-span-2">
             <button className="btn flex-1" disabled={busy}>{editing ? "Save changes" : "Add Product"}</button>

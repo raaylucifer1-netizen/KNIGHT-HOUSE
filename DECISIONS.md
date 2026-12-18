@@ -105,3 +105,12 @@ This document tracks all product requirements, user prompts, architectural decis
   - Automatic **CGST / SGST** calculation from product `gst_rate` + **Extra Charges** (e.g. carry bag).
   - **80mm Thermal / PDF Receipt Print** (`ReceiptModal.tsx`) + **Free WhatsApp (`wa.me`) & SMS (`sms:`)** bill sharing directly from the receipt modal.
 - **Migration**: `supabase/migrations/007_customers_and_gst.sql`.
+
+---
+
+## 12. Manager Auto-Replenishment Alerts, Live Popup & Supplier Reorder
+- **User Decision**: Owners don't manage every dispatch manually — **Managers** own the full warehouse-to-store replenishment workflow:
+  - Automatic low-stock alerts & live popup notifications in `/manager` whenever a store drops below `min_stock_alert`.
+  - Shows store remaining stock, warehouse available stock to fulfill, one-click **Dispatch**, and **Supplier Reorder Alerts** when warehouse stock also needs procurement.
+  - One-click **SKU & HSN auto-generation** in `MaterialModal`.
+- **Implementation**: Added `GET /api/transfers/replenishment` in `transfers.py` and `ReplenishmentPanel.tsx` in `/manager`.

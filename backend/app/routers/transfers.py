@@ -31,6 +31,79 @@ async def list_transfers(status: str | None = None, user: CurrentUser = Depends(
     return (await q.execute()).data
 
 
+@router.get("/replenishment", dependencies=[Depends(dispatchers)])
+async def replenishment_alerts(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    """Low-stock store items paired with warehouse availability & supplier reorder flags."""
+    locs = (await db.table("warehouses").select("id,name,location,location_type").execute()).data
+    loc_map = {l["id"]: l for l in locs}
+    store_ids = {l["id"] for l in locs if l.get("location_type") == "store"}
+    wh_ids = [l["id"] for l in locs if l.get("location_type", "warehouse") == "warehouse"]
+
+    # If user is a warehouse manager, prefer their assigned warehouse as source
+    source_wh_id = str(user.warehouse_id) if user.warehouse_id and str(user.warehouse_id) in wh_ids else (wh_ids[0] if wh_ids else None)
+
+    stock_rows = (await db.table("current_stock").select("warehouse_id,material_id,available_qty,materials(id,sku_code,name,unit,min_stock_alert,hsn_code)").execute()).data
+    wh_stock: dict[str, float] = {}
+    for r in stock_rows:
+        if source_wh_id and r["warehouse_id"] == source_wh_id:
+            wh_stock[r["material_id"]] = float(r["available_qty"])
+        elif not source_wh_id and r["warehouse_id"] in wh_ids:
+            wh_stock[r["material_id"]] = wh_stock.get(r["material_id"], 0.0) + float(r["available_qty"])
+
+    store_alerts = []
+    for r in stock_rows:
+        if r["warehouse_id"] not in store_ids:
+            continue
+        m = r["materials"]
+        avail = float(r["available_qty"])
+        min_req = float(m["min_stock_alert"])
+        if avail <= min_req:
+            target = max(min_req * 2, min_req + 10)
+            suggested = round(max(1.0, target - avail), 2)
+            wh_avail = wh_stock.get(r["material_id"], 0.0)
+            store_alerts.append({
+                "store_id": r["warehouse_id"],
+                "store_name": loc_map[r["warehouse_id"]]["name"],
+                "source_warehouse_id": source_wh_id,
+                "source_warehouse_name": loc_map[source_wh_id]["name"] if source_wh_id else None,
+                "material_id": r["material_id"],
+                "sku_code": m["sku_code"],
+                "name": m["name"],
+                "unit": m["unit"],
+                "store_qty": avail,
+                "min_stock_alert": min_req,
+                "suggested_dispatch": suggested,
+                "warehouse_qty": wh_avail,
+                "needs_supplier_reorder": wh_avail < suggested or (wh_avail - suggested) <= min_req,
+            })
+
+    # Also flag warehouse items below min_stock_alert for supplier procurement
+    warehouse_reorders = []
+    if source_wh_id:
+        for r in stock_rows:
+            if r["warehouse_id"] != source_wh_id:
+                continue
+            m = r["materials"]
+            avail = float(r["available_qty"])
+            min_req = float(m["min_stock_alert"])
+            if avail <= min_req:
+                warehouse_reorders.append({
+                    "warehouse_id": source_wh_id,
+                    "warehouse_name": loc_map[source_wh_id]["name"],
+                    "material_id": r["material_id"],
+                    "sku_code": m["sku_code"],
+                    "name": m["name"],
+                    "unit": m["unit"],
+                    "available_qty": avail,
+                    "min_stock_alert": min_req,
+                })
+
+    return {
+        "store_alerts": sorted(store_alerts, key=lambda x: x["store_qty"]),
+        "warehouse_reorders": sorted(warehouse_reorders, key=lambda x: x["available_qty"]),
+    }
+
+
 @router.post("/dispatch", status_code=201)
 async def dispatch_transfer(body: TransferCreate, user: CurrentUser = Depends(dispatchers),
                             db: AsyncClient = Depends(get_db)):
