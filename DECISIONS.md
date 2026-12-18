@@ -142,3 +142,10 @@ This document tracks all product requirements, user prompts, architectural decis
   - Daily Attendance Sheet shows both **Assigned Shift** and **Worked Shift** alongside `Emp ID`.
   - **Shift Change / Swap Requests** (for any shift: Morning, Afternoon, Evening, Night): Employees submit requests & toggle `willing_to_swap`; Manager/Supervisor can either manually pick a replacement or click **Accept (Auto-Swap)** to automatically swap with a willing employee.
 - **Migration**: `supabase/migrations/010_employee_ids_and_shift_swaps.sql`.
+
+---
+
+## 16. Complete Multi-Tenant Isolation per Owner (`owner_id`)
+- **User Decision**: Every newly registered Owner must start completely from scratch with zero data overlap from any existing Owner.
+- **Implementation**: Added `owner_id` to `categories`, `materials`, `customers`, and `shifts` with per-owner unique constraints (`(owner_id, sku_code)`, `(owner_id, barcode)`, `(owner_id, name)`, `(owner_id, phone)`), and scoped all backend endpoints (`categories`, `materials`, `stock`, `transfers`, `reports`, `pos`, `hrms`) by `owner_scope_id(user)`.
+- **Migration**: `supabase/migrations/011_full_multi_tenant_isolation.sql`.

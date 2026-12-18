@@ -6,7 +6,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, require_roles, scoped_warehouse
+from ..core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
 from ..schemas.wms import TransferCreate
 
 router = APIRouter(prefix="/api/transfers", tags=["transfers"])
@@ -28,13 +28,19 @@ async def list_transfers(status: str | None = None, user: CurrentUser = Depends(
     if user.role != "owner":
         wh = str(user.warehouse_id)
         q = q.or_(f"from_warehouse_id.eq.{wh},to_warehouse_id.eq.{wh}")
+    else:
+        wh_ids = await owner_warehouse_ids(db, user)
+        if not wh_ids:
+            return []
+        q = q.in_("from_warehouse_id", wh_ids)
     return (await q.execute()).data
 
 
 @router.get("/replenishment", dependencies=[Depends(dispatchers)])
 async def replenishment_alerts(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """Low-stock store items paired with warehouse availability & supplier reorder flags."""
-    locs = (await db.table("warehouses").select("id,name,location,location_type").execute()).data
+    oid = owner_scope_id(user)
+    locs = (await db.table("warehouses").select("id,name,location,location_type").eq("owner_id", oid).execute()).data
     loc_map = {l["id"]: l for l in locs}
     store_ids = {l["id"] for l in locs if l.get("location_type") == "store"}
     wh_ids = [l["id"] for l in locs if l.get("location_type", "warehouse") == "warehouse"]

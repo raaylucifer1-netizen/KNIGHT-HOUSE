@@ -6,7 +6,7 @@ from fastapi.responses import StreamingResponse
 from supabase import AsyncClient
 
 from ..core.database import get_db
-from ..core.security import CurrentUser, require_roles, scoped_warehouse
+from ..core.security import CurrentUser, owner_warehouse_ids, require_roles, scoped_warehouse
 from ..schemas.wms import LedgerFilter
 from ..services import wms_service as svc
 
@@ -19,7 +19,10 @@ async def dead_stock(days: int = Query(30, ge=1, le=3650), warehouse_id: UUID | 
                      user: CurrentUser = Depends(analysts), db: AsyncClient = Depends(get_db)):
     wh = scoped_warehouse(user, warehouse_id)
     res = await db.rpc("dead_stock", {"p_days": days, "p_warehouse": str(wh) if wh else None}).execute()
-    return res.data
+    if wh:
+        return res.data
+    allowed = set(await owner_warehouse_ids(db, user))
+    return [r for r in res.data if r["warehouse_id"] in allowed]
 
 
 @router.get("/analytics")
@@ -29,6 +32,11 @@ async def analytics(warehouse_id: UUID | None = None, user: CurrentUser = Depend
     iq = db.table("sales_invoices").select("id,warehouse_id,total_amount,discount,created_at,warehouses(name)")
     if wh:
         iq = iq.eq("warehouse_id", str(wh))
+    else:
+        wh_ids = await owner_warehouse_ids(db, user)
+        if not wh_ids:
+            return {"total_bills": 0, "total_revenue": 0.0, "total_discount": 0.0, "total_profit": 0.0, "by_store": [], "top_products": []}
+        iq = iq.in_("warehouse_id", wh_ids)
     invoices = (await iq.order("created_at", desc=True).limit(1000).execute()).data
 
     inv_ids = [i["id"] for i in invoices]
@@ -76,7 +84,8 @@ async def analytics(warehouse_id: UUID | None = None, user: CurrentUser = Depend
 async def export_csv(f: LedgerFilter = Depends(), user: CurrentUser = Depends(analysts),
                      db: AsyncClient = Depends(get_db)):
     scoped_warehouse(user, f.warehouse_id)  # fail before streaming starts
+    wh_ids = None if f.warehouse_id or user.role != "owner" else await owner_warehouse_ids(db, user)
     return StreamingResponse(
-        svc.csv_stream(db, user, f), media_type="text/csv; charset=utf-8",
+        svc.csv_stream(db, user, f, wh_ids=wh_ids), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="stock-ledger-{date.today()}.csv"'},
     )

@@ -9,7 +9,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ..core.config import get_settings
-from ..core.security import CurrentUser, scoped_warehouse
+from ..core.security import CurrentUser, owner_warehouse_ids, scoped_warehouse
 from ..schemas.wms import LedgerFilter, StockTxnCreate
 
 LEDGER_SELECT = "*, materials(sku_code,name,unit), profiles(full_name), warehouses(name)"
@@ -47,11 +47,16 @@ async def post_transaction(db: AsyncClient, user: CurrentUser, txn: StockTxnCrea
         raise
 
 
-async def current_stock(db: AsyncClient, warehouse_id: UUID | None) -> list[dict]:
+async def current_stock(db: AsyncClient, warehouse_id: UUID | None, wh_ids: list[str] | None = None) -> list[dict]:
+    if warehouse_id is None and wh_ids is not None and not wh_ids:
+        return []
+
     def build():
         q = db.table("current_stock").select("*, materials(*), warehouses(name)")
         if warehouse_id:
             q = q.eq("warehouse_id", str(warehouse_id))
+        elif wh_ids is not None:
+            q = q.in_("warehouse_id", wh_ids)
         return q.order("warehouse_id").order("material_id")
 
     result = []
@@ -71,11 +76,13 @@ async def current_stock(db: AsyncClient, warehouse_id: UUID | None) -> list[dict
     return sorted(result, key=lambda x: (x["sku_code"], x["warehouse_name"]))
 
 
-def ledger_query(db: AsyncClient, user: CurrentUser, f: LedgerFilter, count: bool = False):
+def ledger_query(db: AsyncClient, user: CurrentUser, f: LedgerFilter, count: bool = False, wh_ids: list[str] | None = None):
     warehouse_id = scoped_warehouse(user, f.warehouse_id)
     q = db.table("stock_ledger").select(LEDGER_SELECT, count="exact" if count else None)
     if warehouse_id:
         q = q.eq("warehouse_id", str(warehouse_id))
+    elif wh_ids is not None:
+        q = q.in_("warehouse_id", wh_ids or ["00000000-0000-0000-0000-000000000000"])
     if f.material_id:
         q = q.eq("material_id", str(f.material_id))
     if f.txn_type:
@@ -95,7 +102,7 @@ def safe_cell(value) -> str:
     return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
-async def csv_stream(db: AsyncClient, user: CurrentUser, f: LedgerFilter):
+async def csv_stream(db: AsyncClient, user: CurrentUser, f: LedgerFilter, wh_ids: list[str] | None = None):
     tz = ZoneInfo(get_settings().TIMEZONE)
 
     def line(values) -> str:
@@ -108,7 +115,7 @@ async def csv_stream(db: AsyncClient, user: CurrentUser, f: LedgerFilter):
     offset = 0
     while True:
         # ascending order keeps offsets stable while new rows are appended
-        res = await (ledger_query(db, user, f).order("created_at").order("id")
+        res = await (ledger_query(db, user, f, wh_ids=wh_ids).order("created_at").order("id")
                      .range(offset, offset + BATCH - 1).execute())
         for r in res.data:
             m = r["materials"]

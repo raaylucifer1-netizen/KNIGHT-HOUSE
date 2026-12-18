@@ -9,7 +9,7 @@ from supabase import AsyncClient
 
 from ..core.config import get_settings
 from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, require_roles, scoped_warehouse
+from ..core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
 from ..schemas.wms import (
     AttendanceMark,
     PayrollConfigUpdate,
@@ -98,16 +98,17 @@ async def check_out(user: CurrentUser = Depends(get_current_user), db: AsyncClie
     return (await db.table("attendance_logs").update({"check_out_at": now_iso}).eq("id", existing[0]["id"]).execute()).data[0]
 
 
-@router.get("/shifts", dependencies=[Depends(get_current_user)])
-async def list_shifts(db: AsyncClient = Depends(get_db)):
-    shifts = (await db.table("shifts").select("*, warehouses(name)").order("start_time").execute()).data
+@router.get("/shifts")
+async def list_shifts(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    shifts = (await db.table("shifts").select("*, warehouses(name)").or_(f"owner_id.is.null,owner_id.eq.{oid}").order("start_time").execute()).data
     cfgs = (await db.table("employee_payroll_config")
-            .select("user_id,shift_id,willing_to_swap,profiles(id,full_name,role,employee_code)")
+            .select("user_id,shift_id,willing_to_swap,profiles(id,full_name,role,employee_code,owner_id)")
             .execute()).data
     by_shift: dict[str, list[dict]] = {}
     for c in cfgs:
-        if c.get("shift_id") and c.get("profiles"):
-            p = c["profiles"]
+        p = c.get("profiles")
+        if c.get("shift_id") and p and p.get("owner_id") == oid:
             by_shift.setdefault(c["shift_id"], []).append({
                 "user_id": p["id"],
                 "full_name": p["full_name"],
@@ -118,10 +119,11 @@ async def list_shifts(db: AsyncClient = Depends(get_db)):
     return [{**s, "assigned_employees": by_shift.get(s["id"], [])} for s in shifts]
 
 
-@router.post("/shifts", status_code=201, dependencies=[Depends(managers)])
-async def create_shift(body: ShiftCreate, db: AsyncClient = Depends(get_db)):
+@router.post("/shifts", status_code=201)
+async def create_shift(body: ShiftCreate, user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
     try:
-        return (await db.table("shifts").insert(body.model_dump(mode="json")).execute()).data[0]
+        return (await db.table("shifts").insert(body.model_dump(mode="json") | {"owner_id": oid}).execute()).data[0]
     except APIError as e:
         if e.code == "23505":
             raise HTTPException(409, "Shift with this name already exists")
@@ -152,8 +154,9 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
                            user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
     target_date = (work_date or _today_ist()).isoformat()
     wh = scoped_warehouse(user, warehouse_id)
+    oid = owner_scope_id(user)
 
-    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").order("full_name")
+    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").eq("owner_id", oid).order("full_name")
     if wh:
         pq = pq.eq("warehouse_id", str(wh))
     staff = (await pq.execute()).data
@@ -214,15 +217,22 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
                  "from_shift:shifts!shift_requests_from_shift_id_fkey(name,start_time,end_time), "
                  "to_shift:shifts!shift_requests_to_shift_id_fkey(name,start_time,end_time)")
          .order("created_at", desc=True).limit(50))
+    oid = owner_scope_id(user)
     if user.role not in ("supervisor", "manager", "owner"):
         q = q.eq("user_id", str(user.id))
     elif user.role != "owner" and user.warehouse_id:
         q = q.eq("warehouse_id", str(user.warehouse_id))
+    else:
+        wh_rows = (await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data
+        wh_ids = [w["id"] for w in wh_rows]
+        if not wh_ids:
+            return {"items": [], "candidates": []}
+        q = q.in_("warehouse_id", wh_ids)
     reqs = (await q.execute()).data
 
     candidates: list[dict] = []
     if user.role in ("supervisor", "manager", "owner"):
-        pq = db.table("profiles").select("id,full_name,role,employee_code,warehouse_id").order("full_name")
+        pq = db.table("profiles").select("id,full_name,role,employee_code,warehouse_id").eq("owner_id", oid).order("full_name")
         if user.role != "owner" and user.warehouse_id:
             pq = pq.eq("warehouse_id", str(user.warehouse_id))
         staff = (await pq.execute()).data
@@ -317,14 +327,16 @@ def _month_bounds(month_key: str) -> tuple[str, str]:
     return f"{y:04d}-{m:02d}-01", f"{y:04d}-{m:02d}-{last_day:02d}"
 
 
-@router.get("/salary", dependencies=[Depends(owners)])
+@router.get("/salary")
 async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
                        warehouse_id: UUID | None = None,
+                       user: CurrentUser = Depends(owners),
                        db: AsyncClient = Depends(get_db)):
     month_key = month or _today_ist().strftime("%Y-%m")
     start_d, end_d = _month_bounds(month_key)
+    oid = owner_scope_id(user)
 
-    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").order("full_name")
+    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").eq("owner_id", oid).order("full_name")
     if warehouse_id:
         pq = pq.eq("warehouse_id", str(warehouse_id))
     staff = (await pq.execute()).data

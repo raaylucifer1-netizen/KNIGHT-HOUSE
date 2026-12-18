@@ -100,3 +100,13 @@ def scoped_warehouse(user: CurrentUser, requested: UUID | None) -> UUID | None:
     if requested and requested != user.warehouse_id:
         raise HTTPException(403, "Warehouse not assigned to you")
     return user.warehouse_id
+
+
+def owner_scope_id(user: CurrentUser) -> str:
+    return str(user.owner_id or user.id)
+
+
+async def owner_warehouse_ids(db: AsyncClient, user: CurrentUser) -> list[str]:
+    oid = owner_scope_id(user)
+    rows = (await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data
+    return [r["id"] for r in rows]

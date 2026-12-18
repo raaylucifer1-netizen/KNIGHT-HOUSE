@@ -9,7 +9,7 @@ from supabase import AsyncClient
 
 from ..core.config import get_settings
 from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, scoped_warehouse
+from ..core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, scoped_warehouse
 from ..schemas.wms import SaleCreate
 
 router = APIRouter(prefix="/api/pos", tags=["pos"])
@@ -29,7 +29,8 @@ async def lookup_customer(phone: str = Query(min_length=4, max_length=20),
     clean = _clean_phone(phone)
     if not clean:
         return {"customer": None, "recent_bills": []}
-    res = await db.table("customers").select("*").eq("phone", clean).limit(1).execute()
+    oid = owner_scope_id(user)
+    res = await db.table("customers").select("*").eq("owner_id", oid).eq("phone", clean).limit(1).execute()
     if not res.data:
         return {"customer": None, "recent_bills": []}
     cust = res.data[0]
@@ -49,6 +50,11 @@ async def list_sales(warehouse_id: UUID | None = None, user: CurrentUser = Depen
          .order("created_at", desc=True).limit(50))
     if wh:
         q = q.eq("warehouse_id", str(wh))
+    else:
+        wh_ids = await owner_warehouse_ids(db, user)
+        if not wh_ids:
+            return {"items": [], "today_revenue": 0.0, "today_bills": 0, **({"today_profit": 0.0} if user.role in ("owner", "manager") else {})}
+        q = q.in_("warehouse_id", wh_ids)
     rows = (await q.execute()).data
 
     tz = ZoneInfo(get_settings().TIMEZONE)
@@ -96,10 +102,11 @@ async def checkout(body: SaleCreate, user: CurrentUser = Depends(get_current_use
     clean_phone = _clean_phone(body.customer_phone)
     party = body.customer_name or clean_phone or "Walk-in Customer"
 
-    # Auto-create or update customer profile by phone
+    # Auto-create or update customer profile by phone (scoped to owner)
     customer_id = None
+    oid = owner_scope_id(user)
     if clean_phone:
-        existing = (await db.table("customers").select("*").eq("phone", clean_phone).limit(1).execute()).data
+        existing = (await db.table("customers").select("*").eq("owner_id", oid).eq("phone", clean_phone).limit(1).execute()).data
         if existing:
             c = existing[0]
             customer_id = c["id"]
@@ -111,6 +118,7 @@ async def checkout(body: SaleCreate, user: CurrentUser = Depends(get_current_use
             }).eq("id", customer_id).execute()
         else:
             created = (await db.table("customers").insert({
+                "owner_id": oid,
                 "phone": clean_phone,
                 "name": body.customer_name or None,
                 "visits_count": 1,

@@ -5,7 +5,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, require_roles, scoped_warehouse
+from ..core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
 from ..schemas.wms import MaterialCreate, MaterialUpdate
 from ..services.wms_service import fetch_all
 
@@ -13,9 +13,9 @@ router = APIRouter(prefix="/api/materials", tags=["materials"])
 editors = require_roles(["manager", "owner"])
 
 
-async def _ensure_category(db: AsyncClient, name: str | None):
+async def _ensure_category(db: AsyncClient, name: str | None, oid: str):
     if name:
-        await db.table("categories").upsert({"name": name}, on_conflict="name").execute()
+        await db.table("categories").upsert({"name": name, "owner_id": oid}, on_conflict="owner_id,name").execute()
 
 
 def _redact_pricing(mat: dict, role: str) -> dict:
@@ -28,7 +28,8 @@ def _redact_pricing(mat: dict, role: str) -> dict:
 
 @router.get("")
 async def list_materials(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
-    rows = await fetch_all(lambda: db.table("materials").select("*").order("sku_code"))
+    oid = owner_scope_id(user)
+    rows = await fetch_all(lambda: db.table("materials").select("*").eq("owner_id", oid).order("sku_code"))
     return [_redact_pricing(r, user.role) for r in rows]
 
 
@@ -36,9 +37,10 @@ async def list_materials(user: CurrentUser = Depends(get_current_user), db: Asyn
 async def lookup_by_barcode(code: str, warehouse_id: UUID | None = None,
                             user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     clean = code.strip()
-    res = await db.table("materials").select("*").eq("barcode", clean).limit(1).execute()
+    oid = owner_scope_id(user)
+    res = await db.table("materials").select("*").eq("owner_id", oid).eq("barcode", clean).limit(1).execute()
     if not res.data:
-        res = await db.table("materials").select("*").eq("sku_code", clean).limit(1).execute()
+        res = await db.table("materials").select("*").eq("owner_id", oid).eq("sku_code", clean).limit(1).execute()
     if not res.data:
         raise HTTPException(404, f"No product found for barcode '{clean}'")
     mat = res.data[0]
@@ -61,13 +63,14 @@ async def lookup_by_barcode(code: str, warehouse_id: UUID | None = None,
     }
 
 
-@router.post("", status_code=201, dependencies=[Depends(editors)])
-async def create_material(body: MaterialCreate, db: AsyncClient = Depends(get_db)):
-    payload = body.model_dump(mode="json")
+@router.post("", status_code=201)
+async def create_material(body: MaterialCreate, user: CurrentUser = Depends(editors), db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    payload = body.model_dump(mode="json") | {"owner_id": oid}
     if payload.get("barcode") == "":
         payload["barcode"] = None
     try:
-        await _ensure_category(db, payload.get("category"))
+        await _ensure_category(db, payload.get("category"), oid)
         return (await db.table("materials").insert(payload).execute()).data[0]
     except APIError as e:
         if e.code == "23505":
@@ -76,16 +79,18 @@ async def create_material(body: MaterialCreate, db: AsyncClient = Depends(get_db
         raise
 
 
-@router.patch("/{material_id}", dependencies=[Depends(editors)])
-async def update_material(material_id: UUID, body: MaterialUpdate, db: AsyncClient = Depends(get_db)):
+@router.patch("/{material_id}")
+async def update_material(material_id: UUID, body: MaterialUpdate, user: CurrentUser = Depends(editors),
+                          db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
     changes = body.model_dump(mode="json", exclude_unset=True)
     if "barcode" in changes and changes["barcode"] == "":
         changes["barcode"] = None
     if not changes:
         raise HTTPException(400, "Nothing to update")
     try:
-        await _ensure_category(db, changes.get("category"))
-        res = await db.table("materials").update(changes).eq("id", str(material_id)).execute()
+        await _ensure_category(db, changes.get("category"), oid)
+        res = await db.table("materials").update(changes).eq("id", str(material_id)).eq("owner_id", oid).execute()
     except APIError as e:
         if e.code == "23505":
             raise HTTPException(409, "Barcode already assigned to another product")

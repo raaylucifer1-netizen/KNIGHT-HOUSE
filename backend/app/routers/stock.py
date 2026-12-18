@@ -5,7 +5,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, scoped_warehouse
+from ..core.security import CurrentUser, get_current_user, owner_warehouse_ids, scoped_warehouse
 from ..schemas.wms import LedgerFilter, StockResponse, StockTxnCreate
 from ..services import wms_service as svc
 
@@ -21,15 +21,18 @@ async def transaction(body: StockTxnCreate, user: CurrentUser = Depends(get_curr
 @router.get("/current", response_model=list[StockResponse])
 async def current(warehouse_id: UUID | None = None, user: CurrentUser = Depends(get_current_user),
                   db: AsyncClient = Depends(get_db)):
-    return await svc.current_stock(db, scoped_warehouse(user, warehouse_id))
+    wh = scoped_warehouse(user, warehouse_id)
+    wh_ids = None if wh else await owner_warehouse_ids(db, user)
+    return await svc.current_stock(db, wh, wh_ids=wh_ids)
 
 
 @router.get("/ledger")
 async def ledger(f: LedgerFilter = Depends(), user: CurrentUser = Depends(get_current_user),
                  db: AsyncClient = Depends(get_db)):
     start = (f.page - 1) * f.page_size
+    wh_ids = None if f.warehouse_id or user.role != "owner" else await owner_warehouse_ids(db, user)
     try:
-        res = await (svc.ledger_query(db, user, f, count=True)
+        res = await (svc.ledger_query(db, user, f, count=True, wh_ids=wh_ids)
                      .order("created_at", desc=True).order("id")
                      .range(start, start + f.page_size - 1).execute())
     except APIError as e:
