@@ -92,7 +92,7 @@ async def create_location(body: LocationCreate, user: CurrentUser = Depends(requ
 async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: AsyncClient = Depends(get_db)):
     oid = str(user.owner_id or user.id)
     profiles = (await db.table("profiles")
-                .select("*,warehouses(name)")
+                .select("*,warehouses:warehouses!profiles_warehouse_id_fkey(name)")
                 .eq("owner_id", oid)
                 .order("created_at", desc=True).execute()).data
     users = await db.auth.admin.list_users()

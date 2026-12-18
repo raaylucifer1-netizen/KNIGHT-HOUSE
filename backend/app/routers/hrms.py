@@ -153,7 +153,7 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
     target_date = (work_date or _today_ist()).isoformat()
     wh = scoped_warehouse(user, warehouse_id)
 
-    pq = db.table("profiles").select("*, warehouses(name)").order("full_name")
+    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").order("full_name")
     if wh:
         pq = pq.eq("warehouse_id", str(wh))
     staff = (await pq.execute()).data
@@ -324,7 +324,7 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
     month_key = month or _today_ist().strftime("%Y-%m")
     start_d, end_d = _month_bounds(month_key)
 
-    pq = db.table("profiles").select("*, warehouses(name)").order("full_name")
+    pq = db.table("profiles").select("*, warehouses:warehouses!profiles_warehouse_id_fkey(name)").order("full_name")
     if warehouse_id:
         pq = pq.eq("warehouse_id", str(warehouse_id))
     staff = (await pq.execute()).data
