@@ -71,9 +71,8 @@ async def warehouses(user: CurrentUser = Depends(get_current_user), db: AsyncCli
 async def all_locations(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """All warehouses and stores for the owner's organization."""
     q = db.table("warehouses").select("id,name,location,location_type").order("name")
-    oid = user.owner_id or (user.id if user.role == "owner" else None)
-    if oid:
-        q = q.eq("owner_id", str(oid))
+    if user.owner_id:
+        q = q.eq("owner_id", str(user.owner_id))
     return (await q.execute()).data
 
 

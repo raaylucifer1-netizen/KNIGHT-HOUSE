@@ -77,7 +77,7 @@ async def get_current_user(
         claims = await asyncio.to_thread(decode_token, creds.credentials)
     except jwt.PyJWTError:
         raise HTTPException(401, "Invalid or expired token")
-    res = await db.table("profiles").select("id,full_name,role,warehouse_id,owner_id").eq("id", claims["sub"]).execute()
+    res = await db.table("profiles").select("*").eq("id", claims["sub"]).execute()
     if not res.data:
         raise HTTPException(403, "No profile assigned to this account")
     return CurrentUser(**res.data[0])
