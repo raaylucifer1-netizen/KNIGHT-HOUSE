@@ -6,6 +6,7 @@ import type { Role, Warehouse } from "@/types/wms";
 
 interface Employee {
   id: string;
+  employee_code?: string | null;
   full_name: string;
   email: string | null;
   role: Role;
@@ -110,11 +111,12 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
-            <tr>{["Name", "Login Email", "Role", "Assigned Store / Warehouse", "Last Login"].map((h) => <th key={h} className="th">{h}</th>)}</tr>
+            <tr>{["Emp ID", "Name", "Login Email", "Role", "Assigned Store / Warehouse", "Last Login"].map((h) => <th key={h} className="th">{h}</th>)}</tr>
           </thead>
           <tbody>
             {shown.map((emp) => (
               <tr key={emp.id} className="hover:bg-field">
+                <td className="td num text-xs text-ok">{emp.employee_code ?? "—"}</td>
                 <td className="td font-medium">{emp.full_name}</td>
                 <td className="td num text-xs text-muted">{emp.email ?? "—"}</td>
                 <td className="td">

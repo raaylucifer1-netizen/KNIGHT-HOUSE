@@ -48,6 +48,7 @@ class CurrentUser(BaseModel):
     role: str
     warehouse_id: UUID | None = None
     owner_id: UUID | None = None
+    employee_code: str | None = None
 
 
 @lru_cache

@@ -132,3 +132,13 @@ This document tracks all product requirements, user prompts, architectural decis
   - Owners can generate role-scoped **Invite Links** (`/join?token=...`) so employees/cashiers set their own real email and password.
   - **Real Email Enforcement**: `validate_real_email()` blocks disposable/fake/local domains, validates DNS/MX, and uses Supabase `sign_up` email verification so users must verify their real Google/Microsoft/Yahoo/company inbox.
 - **Migration**: `supabase/migrations/009_signup_and_invites.sql`.
+
+---
+
+## 15. Unique Employee IDs, Shift Assignment/Delete & Shift Swap Requests
+- **User Decision**:
+  - Every employee gets a unique `employee_code` (`EMP-0001`, `EMP-0002`...) separate from their email.
+  - Shifts tab supports **Delete Shift**, viewing **Assigned Employees** per shift, and **Assigning Shifts** to employees.
+  - Daily Attendance Sheet shows both **Assigned Shift** and **Worked Shift** alongside `Emp ID`.
+  - **Shift Change / Swap Requests** (for any shift: Morning, Afternoon, Evening, Night): Employees submit requests & toggle `willing_to_swap`; Manager/Supervisor can either manually pick a replacement or click **Accept (Auto-Swap)** to automatically swap with a willing employee.
+- **Migration**: `supabase/migrations/010_employee_ids_and_shift_swaps.sql`.

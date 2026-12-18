@@ -192,6 +192,27 @@ class SalaryPayInput(Strict):
     deductions: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
 
 
+class ShiftAssignInput(Strict):
+    user_id: UUID
+    shift_id: UUID | None = None
+
+
+class WillingToggleInput(Strict):
+    willing_to_swap: bool
+
+
+class ShiftRequestCreate(Strict):
+    work_date: date
+    to_shift_id: UUID
+    reason: str | None = Field(None, max_length=300)
+
+
+class ShiftRequestResolve(Strict):
+    action: Literal["APPROVE", "REJECT"]
+    replacement_user_id: UUID | None = None
+    auto_assign: bool = False
+
+
 class LedgerFilter(BaseModel):
     warehouse_id: UUID | None = None
     material_id: UUID | None = None
