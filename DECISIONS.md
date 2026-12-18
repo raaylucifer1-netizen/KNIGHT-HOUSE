@@ -85,3 +85,14 @@ This document tracks all product requirements, user prompts, architectural decis
 - **Implementation**:
   - Enhanced `GET /api/auth/staff` to include login `email` and `last_sign_in_at` from Supabase Auth, plus `PATCH /api/auth/staff/{user_id}` to reassign role or store/warehouse.
   - Organized `/owner` into clean tabs (`Overview & Profit`, `Employees & Cashiers`, `Transfers`, `Audit Log`) with `OwnerEmployeesPanel` for searching, filtering by role/site, and updating staff assignments.
+
+---
+
+## 10. Multi-Portal Vercel Deployment (Isolated Sessions per Role)
+- **User Decision**: Deploy all portals to Vercel with **separate URLs** so logging in as Manager, Supervisor, Cashier, or Owner in different tabs never overwrites each other's session cookies on refresh.
+- **Live Production URLs**:
+  - Backend API: `https://knight-house-api.vercel.app`
+  - Owner Portal: `https://knight-house-owner.vercel.app`
+  - Manager Portal: `https://knight-house-manager.vercel.app`
+  - Supervisor Portal: `https://knight-house-supervisor.vercel.app`
+  - Cashier POS Portal: `https://knight-house-pos.vercel.app`
