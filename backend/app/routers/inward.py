@@ -113,14 +113,18 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
     dec = _decrypt_token(code)
     if dec:
         sn = dec.get("sn", "")
-        box = (await db.table("stock_boxes").select("id,status,warehouse_id,shelf_id").eq("serial_no", sn).limit(1).execute()).data
+        box = (await db.table("stock_boxes")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .eq("serial_no", sn).limit(1).execute()).data
         return {"kind": "box", "encrypted": True, "payload": dec, "box": box[0] if box else None}
 
     lbl = (await db.table("serialized_labels").select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)").eq("owner_id", oid).eq("serial_no", code).limit(1).execute()).data
     if lbl:
         l = lbl[0]
         m = l["materials"]
-        box = (await db.table("stock_boxes").select("id,status,warehouse_id,shelf_id").eq("serial_no", code).limit(1).execute()).data
+        box = (await db.table("stock_boxes")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .eq("serial_no", code).limit(1).execute()).data
         return {
             "kind": "box",
             "encrypted": False,
@@ -185,9 +189,10 @@ async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_curre
 
 @router.get("/gate-mine")
 async def gate_mine(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    uid = str(user.id)
     return (await db.table("stock_boxes")
             .select("*, materials(sku_code,name,unit), warehouses(name)")
-            .eq("gate_by", str(user.id))
+            .or_(f"gate_by.eq.{uid},putaway_by.eq.{uid}")
             .order("gate_at", desc=True).limit(50).execute()).data
 
 

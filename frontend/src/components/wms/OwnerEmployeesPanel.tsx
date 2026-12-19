@@ -50,7 +50,7 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
     try {
       const inv = await api.post<{ token: string }>("/api/auth/invites", { role: invRole, warehouse_id: invWh });
       const baseMap: Record<string, string> = {
-        gate: "https://knight-house-supervisor.vercel.app",
+        gate: "https://knight-house-gate.vercel.app",
         cashier: "https://knight-house-pos.vercel.app",
         supervisor: "https://knight-house-supervisor.vercel.app",
         manager: "https://knight-house-manager.vercel.app",
