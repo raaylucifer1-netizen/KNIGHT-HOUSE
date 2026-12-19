@@ -64,8 +64,9 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
           <label><span className="label">Password</span><input className="input" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 6 chars" /></label>
           <label><span className="label">Role</span>
             <select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              <option value="gate">Gate / Put-away (Level 1)</option>
               <option value="cashier">Cashier (POS)</option>
-              <option value="supervisor">Supervisor (Floor)</option>
+              <option value="supervisor">Supervisor (Level 2)</option>
               <option value="manager">Manager (Operations)</option>
               <option value="owner">Owner (Admin)</option>
             </select>

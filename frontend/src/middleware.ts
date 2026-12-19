@@ -4,11 +4,13 @@ import { ROLE_HOME, type Role } from "@/types/wms";
 
 // Module B: add its route prefixes and allowed roles here.
 const ACCESS: Record<string, Role[]> = {
-  "/supervisor": ["supervisor"],
+  "/gate": ["gate", "supervisor", "manager", "owner"],
+  "/supervisor": ["supervisor", "manager", "owner"],
   "/manager": ["manager", "owner"],
   "/owner": ["owner"],
+  "/labels": ["manager", "owner"],
   "/pos": ["cashier", "supervisor", "manager", "owner"],
-  "/hrms": ["cashier", "supervisor", "manager", "owner"],
+  "/hrms": ["gate", "cashier", "supervisor", "manager", "owner"],
 };
 
 export async function middleware(req: NextRequest) {

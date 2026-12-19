@@ -149,3 +149,13 @@ This document tracks all product requirements, user prompts, architectural decis
 - **User Decision**: Every newly registered Owner must start completely from scratch with zero data overlap from any existing Owner.
 - **Implementation**: Added `owner_id` to `categories`, `materials`, `customers`, and `shifts` with per-owner unique constraints (`(owner_id, sku_code)`, `(owner_id, barcode)`, `(owner_id, name)`, `(owner_id, phone)`), and scoped all backend endpoints (`categories`, `materials`, `stock`, `transfers`, `reports`, `pos`, `hrms`) by `owner_scope_id(user)`.
 - **Migration**: `supabase/migrations/011_full_multi_tenant_isolation.sql`.
+
+---
+
+## 17. 4-Stage Serialized Gate Inward, Supervisor Inspection, Shelf Put-Away & Encrypted Labels
+- **User Decision**:
+  - **Level 1 (`gate` role at `/gate`)**: Scans encrypted serialized box QR/barcode at the gate to create `IN`/`OUT`/`DAMAGE` entries (`stock_boxes`), isolated per gate employee (`gate_by = auth.uid()`). Main warehouse stock is NOT credited yet.
+  - **Level 2 (`supervisor` role at `/supervisor`)**: Reviews all Level 1 gate entries, performs final inspection, and clicks **Approve & Stock IN** (which posts `IN` to `stock_ledger` & updates `current_stock`).
+  - **Level 1 Shelf Put-Away (`/gate` Put-Away tab)**: Takes approved boxes (`INSPECTED_APPROVED`) to warehouse shelves and scans Box Serial + Shelf Location QR (`LOC:A-01-R1`) to update `shelf_id` (`SHELVED`). **Shelf Location Map** (`GET /api/inward/shelf-stock`) is strictly visible only to Level 2 (`supervisor`) and above.
+  - **Encrypted Label & Shelf Generator (`/labels` for Manager & Owner)**: Generates batches (1–50) of unique `SN-...` serial numbers with Fernet-encrypted `KNT1:...` QR codes containing product, HSN, price, qty, sender, receiver, and destination, plus printable Shelf Location QR codes.
+- **Migration**: `supabase/migrations/012_gate_inward_and_encrypted_labels.sql`.

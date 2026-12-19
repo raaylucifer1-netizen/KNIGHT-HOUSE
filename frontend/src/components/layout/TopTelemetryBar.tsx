@@ -39,15 +39,27 @@ export default function TopTelemetryBar({ title }: { title: string }) {
       </div>
       <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted sm:inline">{site}</span>
       <nav className="ml-auto flex items-center gap-1.5 sm:gap-2">
-        {profile.role === "supervisor" && <Link href="/supervisor" className={linkCls("/supervisor")}>Floor</Link>}
-        {profile.role === "manager" && <Link href="/manager" className={linkCls("/manager")}>Ops</Link>}
+        {profile.role === "gate" && <Link href="/gate" className={linkCls("/gate")}>Gate &amp; Putaway</Link>}
+        {profile.role === "supervisor" && (
+          <>
+            <Link href="/supervisor" className={linkCls("/supervisor")}>Inspection</Link>
+            <Link href="/gate" className={linkCls("/gate")}>Gate</Link>
+          </>
+        )}
+        {profile.role === "manager" && (
+          <>
+            <Link href="/manager" className={linkCls("/manager")}>Ops</Link>
+            <Link href="/labels" className={linkCls("/labels")}>Labels</Link>
+          </>
+        )}
         {profile.role === "owner" && (
           <>
             <Link href="/owner" className={linkCls("/owner")}>Audit</Link>
             <Link href="/manager" className={linkCls("/manager")}>Ops</Link>
+            <Link href="/labels" className={linkCls("/labels")}>Labels</Link>
           </>
         )}
-        <Link href="/pos" className={linkCls("/pos")}>POS</Link>
+        {profile.role !== "gate" && <Link href="/pos" className={linkCls("/pos")}>POS</Link>}
         <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>
         <span className="hidden text-xs text-muted lg:inline">· {profile.full_name}</span>

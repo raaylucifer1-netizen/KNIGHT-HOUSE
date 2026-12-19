@@ -130,7 +130,7 @@ class StaffCreate(Strict):
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=1, max_length=120)
-    role: Literal["supervisor", "manager", "owner", "cashier"]
+    role: Literal["gate", "supervisor", "manager", "owner", "cashier"]
     warehouse_id: UUID | None = None
 
     @model_validator(mode="after")
@@ -141,7 +141,7 @@ class StaffCreate(Strict):
 
 
 class StaffUpdate(Strict):
-    role: Literal["supervisor", "manager", "owner", "cashier"] | None = None
+    role: Literal["gate", "supervisor", "manager", "owner", "cashier"] | None = None
     warehouse_id: UUID | None = None
 
 
@@ -154,7 +154,7 @@ class OwnerSignup(Strict):
 
 
 class InviteCreate(Strict):
-    role: Literal["supervisor", "manager", "cashier"]
+    role: Literal["gate", "supervisor", "manager", "cashier"]
     warehouse_id: UUID
 
 
@@ -211,6 +211,50 @@ class ShiftRequestResolve(Strict):
     action: Literal["APPROVE", "REJECT"]
     replacement_user_id: UUID | None = None
     auto_assign: bool = False
+
+
+class ShelfCreate(Strict):
+    warehouse_id: UUID
+    shelf_code: str = Field(min_length=1, max_length=64)
+    zone: str | None = Field(None, max_length=64)
+    rack: str | None = Field(None, max_length=64)
+    description: str | None = Field(None, max_length=200)
+
+
+class LabelGenerateInput(Strict):
+    material_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    batch_count: int = Field(1, ge=1, le=50)
+    hsn_code: str | None = Field(None, max_length=20)
+    unit_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    sender_name: str | None = Field(None, max_length=120)
+    receiver_name: str | None = Field(None, max_length=120)
+    destination: str | None = Field(None, max_length=120)
+    notes: str | None = Field(None, max_length=300)
+
+
+class DecodeInput(Strict):
+    code: str = Field(min_length=1, max_length=2000)
+
+
+class GateEntryInput(Strict):
+    serial_no: str = Field(min_length=1, max_length=80)
+    warehouse_id: UUID
+    material_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    damaged_qty: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    gate_action: Literal["IN", "OUT", "DAMAGE"] = "IN"
+    remarks: str | None = Field(None, max_length=300)
+
+
+class InspectBoxInput(Strict):
+    action: Literal["APPROVE", "REJECT", "DAMAGE"]
+    remarks: str | None = Field(None, max_length=300)
+
+
+class PutawayInput(Strict):
+    serial_no: str = Field(min_length=1, max_length=80)
+    shelf_code: str = Field(min_length=1, max_length=80)
 
 
 class LedgerFilter(BaseModel):
