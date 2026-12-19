@@ -189,3 +189,11 @@ This document tracks all product requirements, user prompts, architectural decis
   - `app/manager/` + `components/manager/`
   - `app/supervisor/` + `components/supervisor/`
   - `app/pos/` + `components/cashier/`
+
+---
+
+## 21. Unified KARGO Gateway & Complete Store/Warehouse Decoupling
+- **User Decision**:
+  - Remove all remaining `warehouse/` module dependencies from `store/backend/` (`stock.py` and `wms_service.py` moved into `store/backend/app/modules/store/`, no cross-imports or `KNT1:` warehouse token logic in Store).
+  - Create a standalone `kargo/` gateway Next.js app as the single entry screen (`app > login with ID/password > directed to role domain > work there`) for both new Owner signup and existing user login.
+  - Seamless cross-domain session handoff via `/auth/handoff` (`#access_token=...&refresh_token=...&next=...`) across all dedicated role portals (`knight-house-owner`, `knight-house-manager`, `knight-house-supervisor`, `knight-house-gate`, `knight-house-pos`).

@@ -32,7 +32,7 @@ export async function middleware(req: NextRequest) {
   };
 
   const path = req.nextUrl.pathname;
-  const isPublic = path === "/login" || path === "/signup" || path === "/join";
+  const isPublic = path === "/login" || path === "/signup" || path === "/join" || path === "/auth/handoff";
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return isPublic ? res : go("/login");
 
