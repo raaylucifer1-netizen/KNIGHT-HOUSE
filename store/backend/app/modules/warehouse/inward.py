@@ -22,7 +22,7 @@ supervisors_plus = require_roles(["supervisor", "manager", "owner"])
 
 def _fernet() -> Fernet:
     s = get_settings()
-    secret = s.SUPABASE_JWT_SECRET or s.SUPABASE_SERVICE_ROLE_KEY
+    secret = s.LABEL_ENCRYPTION_KEY or s.SUPABASE_JWT_SECRET or s.SUPABASE_SERVICE_ROLE_KEY
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
     return Fernet(key)
 

@@ -23,7 +23,7 @@ async def current(warehouse_id: UUID | None = None, user: CurrentUser = Depends(
                   db: AsyncClient = Depends(get_db)):
     wh = scoped_warehouse(user, warehouse_id)
     wh_ids = None if wh else await owner_warehouse_ids(db, user)
-    return await svc.current_stock(db, wh, wh_ids=wh_ids)
+    return await svc.current_stock(db, wh, wh_ids=wh_ids, role=user.role)
 
 
 @router.get("/ledger")

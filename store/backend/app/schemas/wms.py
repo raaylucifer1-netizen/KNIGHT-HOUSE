@@ -6,9 +6,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Unit = Literal["kg", "box", "piece", "litre"]
-TxnType = Literal["IN", "OUT", "DAMAGE", "ADJUSTMENT", "TRANSFER_OUT", "TRANSFER_IN", "SALE"]
+TxnType = Literal["IN", "OUT", "DAMAGE", "ADJUSTMENT", "TRANSFER_OUT", "TRANSFER_IN", "SALE", "RETURN"]
 LocationType = Literal["warehouse", "store"]
-PaymentMode = Literal["CASH", "UPI", "CARD"]
+PaymentMode = Literal["CASH", "UPI", "CARD", "SPLIT"]
+RefundMode = Literal["CASH", "UPI", "CARD", "EXCHANGE"]
 
 
 class Strict(BaseModel):
@@ -110,6 +111,22 @@ class TransferCreate(Strict):
         return self
 
 
+class TransferReceiveInput(Strict):
+    received_qty: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    damaged_qty: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    remarks: str | None = Field(None, max_length=500)
+
+
+class TransferCancelInput(Strict):
+    action: Literal["CANCEL", "REJECT"] = "CANCEL"
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class PaymentSplit(Strict):
+    mode: Literal["CASH", "UPI", "CARD"]
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
 class SaleItemInput(Strict):
     material_id: UUID
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
@@ -118,12 +135,36 @@ class SaleItemInput(Strict):
 
 class SaleCreate(Strict):
     warehouse_id: UUID
+    client_txn_id: UUID | None = None
     customer_name: str | None = Field(None, max_length=120)
     customer_phone: str | None = Field(None, max_length=20)
     payment_mode: PaymentMode = "UPI"
+    payment_splits: list[PaymentSplit] = Field(default_factory=list)
+    cash_tendered: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     discount: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     extra_charges: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     items: list[SaleItemInput] = Field(min_length=1)
+
+
+class ReturnItemInput(Strict):
+    sales_item_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class SaleReturnCreate(Strict):
+    return_type: Literal["RETURN", "EXCHANGE"] = "RETURN"
+    refund_mode: RefundMode = "CASH"
+    reason: str = Field(min_length=1, max_length=500)
+    items: list[ReturnItemInput] = Field(min_length=1)
+    exchange_items: list[SaleItemInput] = Field(default_factory=list)
+    exchange_payment_mode: PaymentMode = "CASH"
+    exchange_payment_splits: list[PaymentSplit] = Field(default_factory=list)
+    exchange_cash_tendered: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    exchange_discount: Decimal = Field(Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+
+
+class SaleCancelInput(Strict):
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class StaffCreate(Strict):

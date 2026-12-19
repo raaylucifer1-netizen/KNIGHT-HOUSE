@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     SUPABASE_URL: str
     SUPABASE_SERVICE_ROLE_KEY: str
     SUPABASE_JWT_SECRET: str = ""
+    LABEL_ENCRYPTION_KEY: str = ""
     CORS_ORIGINS: str = "http://localhost:3000"
     TIMEZONE: str = "Asia/Kolkata"
 

@@ -47,7 +47,7 @@ async def post_transaction(db: AsyncClient, user: CurrentUser, txn: StockTxnCrea
         raise
 
 
-async def current_stock(db: AsyncClient, warehouse_id: UUID | None, wh_ids: list[str] | None = None) -> list[dict]:
+async def current_stock(db: AsyncClient, warehouse_id: UUID | None, wh_ids: list[str] | None = None, role: str | None = None) -> list[dict]:
     if warehouse_id is None and wh_ids is not None and not wh_ids:
         return []
 
@@ -59,6 +59,8 @@ async def current_stock(db: AsyncClient, warehouse_id: UUID | None, wh_ids: list
             q = q.in_("warehouse_id", wh_ids)
         return q.order("warehouse_id").order("material_id")
 
+    hide_all_prices = role in ("supervisor", "gate")
+    hide_cost = role == "cashier"
     result = []
     for r in await fetch_all(build):
         m = r["materials"]
@@ -67,9 +69,9 @@ async def current_stock(db: AsyncClient, warehouse_id: UUID | None, wh_ids: list
             **{k: m[k] for k in ("sku_code", "name", "category", "unit", "min_stock_alert")},
             "barcode": m.get("barcode"),
             "brand": m.get("brand"),
-            "cost_price": m.get("cost_price"),
-            "mrp": m.get("mrp"),
-            "selling_price": m.get("selling_price"),
+            "cost_price": None if (hide_all_prices or hide_cost) else m.get("cost_price"),
+            "mrp": None if hide_all_prices else m.get("mrp"),
+            "selling_price": None if hide_all_prices else m.get("selling_price"),
             "warehouse_name": r["warehouses"]["name"],
             "is_low_stock": r["available_qty"] <= m["min_stock_alert"],
         })

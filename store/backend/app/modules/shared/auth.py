@@ -62,17 +62,16 @@ async def warehouses(user: CurrentUser = Depends(get_current_user), db: AsyncCli
     q = db.table("warehouses").select("id,name,location,location_type").order("name")
     if user.role != "owner":
         q = q.eq("id", str(user.warehouse_id))
-    elif user.owner_id:
-        q = q.eq("owner_id", str(user.owner_id))
+    else:
+        q = q.eq("owner_id", str(user.owner_id or user.id))
     return (await q.execute()).data
 
 
 @router.get("/locations")
 async def all_locations(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """All warehouses and stores for the owner's organization."""
-    q = db.table("warehouses").select("id,name,location,location_type").order("name")
-    if user.owner_id:
-        q = q.eq("owner_id", str(user.owner_id))
+    oid = str(user.owner_id or user.id)
+    q = db.table("warehouses").select("id,name,location,location_type").eq("owner_id", oid).order("name")
     return (await q.execute()).data
 
 

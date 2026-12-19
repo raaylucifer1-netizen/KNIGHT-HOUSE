@@ -20,7 +20,7 @@ async def _ensure_category(db: AsyncClient, name: str | None, oid: str):
 
 
 def _redact_pricing(mat: dict, role: str) -> dict:
-    if role == "supervisor":
+    if role in ("supervisor", "gate"):
         return {k: v for k, v in mat.items() if k not in ("cost_price", "mrp", "selling_price")}
     if role == "cashier":
         return {k: v for k, v in mat.items() if k != "cost_price"}
