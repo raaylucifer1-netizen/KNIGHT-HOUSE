@@ -39,16 +39,30 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
     }).execute()
 
     try:
-        await db.table("warehouses").insert({
+        wh = (await db.table("warehouses").insert({
             "name": body.business_name,
             "location": body.location,
             "location_type": "warehouse",
             "owner_id": uid,
-        }).execute()
+        }).execute()).data[0]
     except APIError as e:
         if e.code == "23505":
             raise HTTPException(409, "Business/Warehouse name already exists")
         raise
+
+    # Provision starter shelf & categories for the new owner's ecosystem
+    await db.table("warehouse_shelves").insert({
+        "owner_id": uid,
+        "warehouse_id": wh["id"],
+        "shelf_code": "A-01-R1",
+        "zone": "Zone A",
+        "rack": "Rack 1",
+        "description": "Default Starter Shelf",
+    }).execute()
+    await db.table("categories").insert([
+        {"owner_id": uid, "name": "General"},
+        {"owner_id": uid, "name": "Packaged Foods"},
+    ]).execute()
 
     return {
         "message": "Account created! Please check your email inbox to verify your email before signing in.",

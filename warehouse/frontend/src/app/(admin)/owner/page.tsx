@@ -1,5 +1,6 @@
 "use client";
-import { Building2, SlidersHorizontal, UserPlus } from "lucide-react";
+import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, Store, UserPlus } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
 import DeadStockPanel from "@/components/warehouse/DeadStockPanel";
@@ -52,6 +53,43 @@ function Control() {
       </div>
 
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
+
+      {(materials.length === 0 || warehouses.length <= 1) && (
+        <section className="panel space-y-3 border-ok/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ok">Your KNIGHT Cloud Ecosystem is Ready</h2>
+              <p className="text-xs text-muted">Complete these quick steps to launch your warehouse &amp; store network:</p>
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+            <div className="rounded border border-ok/40 bg-field p-3">
+              <p className="flex items-center gap-1.5 font-semibold text-ok"><CheckCircle2 size={14} /> 1. Main Warehouse</p>
+              <p className="mt-1 text-muted">{warehouses[0]?.name ?? "Created"} · Starter shelf A-01-R1 ready</p>
+            </div>
+            <button type="button" onClick={() => setLocModal(true)} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
+              <p className="flex items-center gap-1.5 font-semibold"><Store size={14} className="text-ok" /> 2. Add Retail Store</p>
+              <p className="mt-1 text-muted">{warehouses.some((w) => w.location_type === "store") ? "Store added ✓" : "Create your first store for POS"}</p>
+            </button>
+            <Link href="/manager" className="rounded border border-line bg-field p-3 hover:border-muted">
+              <p className="flex items-center gap-1.5 font-semibold"><PackagePlus size={14} className="text-ok" /> 3. Add Products</p>
+              <p className="mt-1 text-muted">{materials.length ? `${materials.length} SKUs added ✓` : "Add products, CP, MRP, SP & GST"}</p>
+            </Link>
+            <button type="button" onClick={() => setTab("employees")} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
+              <p className="flex items-center gap-1.5 font-semibold"><UserPlus size={14} className="text-ok" /> 4. Invite Staff</p>
+              <p className="mt-1 text-muted">Create Gate, Supervisor, Manager &amp; Cashier logins</p>
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
+            <span>Dedicated Portals:</span>
+            <a href="https://knight-house-gate.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Gate (L1)</a> ·
+            <a href="https://knight-house-supervisor.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Supervisor (L2)</a> ·
+            <a href="https://knight-house-manager.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Manager</a> ·
+            <a href="https://knight-house-pos.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Store POS</a> ·
+            <Link href="/labels" className="inline-flex items-center gap-1 text-ok hover:underline"><QrCode size={11} /> Labels</Link>
+          </div>
+        </section>
+      )}
 
       {tab === "overview" && (
         <div className="space-y-4">
