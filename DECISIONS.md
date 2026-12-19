@@ -159,3 +159,12 @@ This document tracks all product requirements, user prompts, architectural decis
   - **Level 1 Shelf Put-Away (`/gate` Put-Away tab)**: Takes approved boxes (`INSPECTED_APPROVED`) to warehouse shelves and scans Box Serial + Shelf Location QR (`LOC:A-01-R1`) to update `shelf_id` (`SHELVED`). **Shelf Location Map** (`GET /api/inward/shelf-stock`) is strictly visible only to Level 2 (`supervisor`) and above.
   - **Encrypted Label & Shelf Generator (`/labels` for Manager & Owner)**: Generates batches (1–50) of unique `SN-...` serial numbers with Fernet-encrypted `KNT1:...` QR codes containing product, HSN, price, qty, sender, receiver, and destination, plus printable Shelf Location QR codes.
 - **Migration**: `supabase/migrations/012_gate_inward_and_encrypted_labels.sql`.
+
+---
+
+## 18. Warehouse & Store Codebase Separation
+- **User Decision**: Cleanly separate Warehouse and Store modules across both backend and frontend folder structures so each domain can be developed independently.
+- **Structure**:
+  - Backend: `app/modules/warehouse/` (`stock.py`, `inward.py`, `transfers.py`, `wms_service.py`), `app/modules/store/` (`pos.py`), `app/modules/shared/` (`auth.py`, `categories.py`, `materials.py`, `reports.py`, `hrms.py`).
+  - Frontend Routes: `app/(warehouse)/` (`gate`, `supervisor`, `manager`, `labels`), `app/(store)/` (`pos`), `app/(admin)/` (`owner`, `hrms`), `app/(auth)/` (`login`, `signup`, `join`).
+  - Frontend Components: `components/warehouse/`, `components/store/`, `components/shared/`, `components/layout/`, `components/ui/`.

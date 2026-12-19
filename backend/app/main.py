@@ -2,7 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .core.config import get_settings
-from .routers import auth, categories, hrms, inward, materials, pos, reports, stock, transfers
+from .modules.shared import auth, categories, hrms, materials, reports
+from .modules.store import pos
+from .modules.warehouse import inward, stock, transfers
 
 app = FastAPI(title="KNIGHT API")
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list,

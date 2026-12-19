@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useSession } from "@/components/layout/AppShell";
 import { submitTxn } from "@/lib/offlineQueue";
 import type { Material, TxnType } from "@/types/wms";
-import BarcodeScannerModal from "./BarcodeScannerModal";
+import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 
 const TITLES: Partial<Record<TxnType, string>> = { IN: "Stock IN", OUT: "Stock OUT", DAMAGE: "Report Damage" };
 

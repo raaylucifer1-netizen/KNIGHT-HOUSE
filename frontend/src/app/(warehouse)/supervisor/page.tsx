@@ -2,10 +2,10 @@
 import { AlertTriangle, Camera, CheckCircle2, ClipboardCheck, MapPin, Minus, Plus, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
-import BarcodeScannerModal from "@/components/wms/BarcodeScannerModal";
-import ProductLookupModal from "@/components/wms/ProductLookupModal";
-import QuickTxnDrawer from "@/components/wms/QuickTxnDrawer";
-import SupervisorRecentFeed from "@/components/wms/SupervisorRecentFeed";
+import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
+import ProductLookupModal from "@/components/warehouse/ProductLookupModal";
+import QuickTxnDrawer from "@/components/warehouse/QuickTxnDrawer";
+import SupervisorRecentFeed from "@/components/warehouse/SupervisorRecentFeed";
 import { api, qty, stamp } from "@/lib/api";
 import type { Material, TxnType } from "@/types/wms";
 

@@ -3,7 +3,7 @@ import { Camera, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, qty } from "@/lib/api";
 import type { Category, Material } from "@/types/wms";
-import BarcodeScannerModal from "./BarcodeScannerModal";
+import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 
 export default function MaterialModal({ materials, onClose, onSaved }: {
   materials: Material[]; onClose: () => void; onSaved: () => void;

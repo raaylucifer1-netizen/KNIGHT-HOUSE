@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.config import get_settings
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
-from ..schemas.wms import (
+from ...core.config import get_settings
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
+from ...schemas.wms import (
     AttendanceMark,
     PayrollConfigUpdate,
     SalaryPayInput,

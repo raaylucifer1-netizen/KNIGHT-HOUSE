@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
-from ..schemas.wms import MaterialCreate, MaterialUpdate
-from ..services.wms_service import fetch_all
-from .inward import _decrypt_token
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
+from ...schemas.wms import MaterialCreate, MaterialUpdate
+from ..warehouse.inward import _decrypt_token
+from ..warehouse.wms_service import fetch_all
 
 router = APIRouter(prefix="/api/materials", tags=["materials"])
 editors = require_roles(["manager", "owner"])

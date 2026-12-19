@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
-from ..schemas.wms import TransferCreate
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...schemas.wms import TransferCreate
 
 router = APIRouter(prefix="/api/transfers", tags=["transfers"])
 dispatchers = require_roles(["manager", "owner"])

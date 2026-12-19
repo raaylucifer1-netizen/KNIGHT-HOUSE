@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from supabase import AsyncClient
 
-from ..core.database import get_db
-from ..core.security import CurrentUser, owner_warehouse_ids, require_roles, scoped_warehouse
-from ..schemas.wms import LedgerFilter
-from ..services import wms_service as svc
+from ...core.database import get_db
+from ...core.security import CurrentUser, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...schemas.wms import LedgerFilter
+from ..warehouse import wms_service as svc
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 analysts = require_roles(["manager", "owner"])

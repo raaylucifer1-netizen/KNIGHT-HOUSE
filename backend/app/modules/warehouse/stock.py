@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, owner_warehouse_ids, scoped_warehouse
-from ..schemas.wms import LedgerFilter, StockResponse, StockTxnCreate
-from ..services import wms_service as svc
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_warehouse_ids, scoped_warehouse
+from ...schemas.wms import LedgerFilter, StockResponse, StockTxnCreate
+from . import wms_service as svc
 
 router = APIRouter(prefix="/api/stock", tags=["stock"])
 

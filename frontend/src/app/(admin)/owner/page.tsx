@@ -2,14 +2,14 @@
 import { Building2, SlidersHorizontal, UserPlus } from "lucide-react";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
-import DeadStockPanel from "@/components/wms/DeadStockPanel";
-import LedgerHistoryTable from "@/components/wms/LedgerHistoryTable";
-import LocationsModal from "@/components/wms/LocationsModal";
-import OwnerAnalyticsPanel from "@/components/wms/OwnerAnalyticsPanel";
-import OwnerEmployeesPanel from "@/components/wms/OwnerEmployeesPanel";
-import StaffModal from "@/components/wms/StaffModal";
-import StockAdjustmentModal from "@/components/wms/StockAdjustmentModal";
-import TransfersPanel from "@/components/wms/TransfersPanel";
+import DeadStockPanel from "@/components/warehouse/DeadStockPanel";
+import LedgerHistoryTable from "@/components/warehouse/LedgerHistoryTable";
+import LocationsModal from "@/components/warehouse/LocationsModal";
+import OwnerAnalyticsPanel from "@/components/shared/OwnerAnalyticsPanel";
+import OwnerEmployeesPanel from "@/components/shared/OwnerEmployeesPanel";
+import StaffModal from "@/components/shared/StaffModal";
+import StockAdjustmentModal from "@/components/warehouse/StockAdjustmentModal";
+import TransfersPanel from "@/components/warehouse/TransfersPanel";
 import { useStock } from "@/lib/useStock";
 
 type Tab = "overview" | "employees" | "transfers" | "audit";

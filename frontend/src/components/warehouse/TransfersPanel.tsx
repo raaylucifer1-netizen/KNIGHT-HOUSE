@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSession } from "@/components/layout/AppShell";
 import { api, qty, stamp } from "@/lib/api";
 import type { Material, TransferRow, Warehouse } from "@/types/wms";
-import BarcodeScannerModal from "./BarcodeScannerModal";
+import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 
 export default function TransfersPanel({ materials, canDispatch = true, onChanged }: {
   materials: Material[];

@@ -2,7 +2,7 @@
 import { AlertTriangle, Camera, MapPin, Minus, PackageCheck, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
-import BarcodeScannerModal from "@/components/wms/BarcodeScannerModal";
+import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 import { api, qty, stamp } from "@/lib/api";
 
 interface DecodedBox {

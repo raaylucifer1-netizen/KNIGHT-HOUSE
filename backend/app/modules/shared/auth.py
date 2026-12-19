@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, require_roles, validate_real_email
-from ..schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, require_roles, validate_real_email
+from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 

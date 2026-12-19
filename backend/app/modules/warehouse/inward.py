@@ -10,10 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
-from ..core.config import get_settings
-from ..core.database import get_db
-from ..core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
-from ..schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, PutawayInput, ShelfCreate
+from ...core.config import get_settings
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, PutawayInput, ShelfCreate
 
 router = APIRouter(prefix="/api/inward", tags=["inward"])
 managers = require_roles(["manager", "owner"])
