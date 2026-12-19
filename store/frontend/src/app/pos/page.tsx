@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
 import KpiCard from "@/components/ui/KpiCard";
 import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
-import ReceiptModal from "@/components/store/ReceiptModal";
+import ReceiptModal from "@/components/cashier/ReceiptModal";
 import { api, query, qty, stamp } from "@/lib/api";
 import type { CustomerProfile, Material, PaymentMode, SaleInvoice, SalesResponse, StockRow } from "@/types/wms";
 

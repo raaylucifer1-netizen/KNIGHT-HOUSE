@@ -3,9 +3,9 @@ import { AlertTriangle, Camera, CheckCircle2, ClipboardCheck, MapPin, Minus, Plu
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
-import ProductLookupModal from "@/components/warehouse/ProductLookupModal";
-import QuickTxnDrawer from "@/components/warehouse/QuickTxnDrawer";
-import SupervisorRecentFeed from "@/components/warehouse/SupervisorRecentFeed";
+import ProductLookupModal from "@/components/supervisor/ProductLookupModal";
+import QuickTxnDrawer from "@/components/supervisor/QuickTxnDrawer";
+import SupervisorRecentFeed from "@/components/supervisor/SupervisorRecentFeed";
 import { api, qty, stamp } from "@/lib/api";
 import type { Material, TxnType } from "@/types/wms";
 

@@ -23,7 +23,7 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
-  const [invRole, setInvRole] = useState<"gate" | "cashier" | "supervisor" | "manager">("gate");
+  const [invRole, setInvRole] = useState<"gate" | "supervisor" | "manager">("gate");
   const [invWh, setInvWh] = useState(locations[0]?.id ?? "");
   const [inviteUrl, setInviteUrl] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +51,6 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
       const inv = await api.post<{ token: string }>("/api/auth/invites", { role: invRole, warehouse_id: invWh });
       const baseMap: Record<string, string> = {
         gate: "https://knight-house-gate.vercel.app",
-        cashier: "https://knight-house-pos.vercel.app",
         supervisor: "https://knight-house-supervisor.vercel.app",
         manager: "https://knight-house-manager.vercel.app",
       };
@@ -76,22 +75,20 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
         <select className="input max-w-[160px]" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Filter by role">
           <option value="">All Roles</option>
           <option value="gate">Gate (Level 1)</option>
-          <option value="cashier">Cashier</option>
           <option value="supervisor">Supervisor (Level 2)</option>
           <option value="manager">Manager</option>
           <option value="owner">Owner</option>
         </select>
         <span className="num text-xs text-muted">{shown.length} employees</span>
         <button type="button" className="btn ml-auto border-ok text-ok" onClick={onAddClick}>
-          <UserPlus size={15} /> Add Employee / Cashier
+          <UserPlus size={15} /> Add Warehouse Staff
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded border border-line bg-field p-3 text-xs">
         <span className="font-semibold text-muted">Self-Signup Invite Link:</span>
-        <select className="input min-h-[34px] max-w-[130px] py-1 text-xs" value={invRole} onChange={(e) => setInvRole(e.target.value as "gate" | "cashier" | "supervisor" | "manager")}>
+        <select className="input min-h-[34px] max-w-[130px] py-1 text-xs" value={invRole} onChange={(e) => setInvRole(e.target.value as "gate" | "supervisor" | "manager")}>
           <option value="gate">Gate (Level 1)</option>
-          <option value="cashier">Cashier</option>
           <option value="supervisor">Supervisor (Level 2)</option>
           <option value="manager">Manager</option>
         </select>
@@ -130,7 +127,6 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
                     onChange={(e) => updateMember(emp.id, { role: e.target.value as Role })}
                   >
                     <option value="gate">gate</option>
-                    <option value="cashier">cashier</option>
                     <option value="supervisor">supervisor</option>
                     <option value="manager">manager</option>
                     <option value="owner">owner</option>

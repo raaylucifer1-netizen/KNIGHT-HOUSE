@@ -175,3 +175,17 @@ This document tracks all product requirements, user prompts, architectural decis
 - **User Decision**:
   - Completely separate Warehouse (`warehouse/backend`, `warehouse/frontend`) and Store (`store/backend`, `store/frontend`) at the root directory level.
   - Remove POS from all Warehouse dashboards (Gate, Supervisor, Manager, Owner) — POS runs exclusively from its dedicated `store/` app & URL (`knight-house-pos.vercel.app` + `knight-house-store-api.vercel.app`).
+
+---
+
+## 20. Role-by-Role Folder Segregation (`warehouse/` & `store/`)
+- **Warehouse (`warehouse/`)**: Completely independent from Store (`cashier` removed from Warehouse Staff/Invites). Segregated into role folders:
+  - `app/owner/` + `components/owner/`
+  - `app/manager/` + `app/labels/` + `components/manager/`
+  - `app/supervisor/` + `components/supervisor/`
+  - `app/gate/` + `components/gate/`
+- **Store (`store/`)**: Dedicated retail store hierarchy (`owner`, `manager`, `supervisor`, `cashier`) completely independent from Warehouse:
+  - `app/owner/` + `components/owner/`
+  - `app/manager/` + `components/manager/`
+  - `app/supervisor/` + `components/supervisor/`
+  - `app/pos/` + `components/cashier/`

@@ -39,6 +39,9 @@ export default function TopTelemetryBar({ title }: { title: string }) {
       </div>
       <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted sm:inline">{site}</span>
       <nav className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        {profile.role === "owner" && <Link href="/owner" className={linkCls("/owner")}>Owner</Link>}
+        {(profile.role === "manager" || profile.role === "owner") && <Link href="/manager" className={linkCls("/manager")}>Manager</Link>}
+        {(profile.role === "supervisor" || profile.role === "manager" || profile.role === "owner") && <Link href="/supervisor" className={linkCls("/supervisor")}>Supervisor</Link>}
         <Link href="/pos" className={linkCls("/pos")}>POS</Link>
         <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>

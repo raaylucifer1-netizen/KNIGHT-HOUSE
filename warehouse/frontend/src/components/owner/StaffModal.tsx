@@ -17,7 +17,7 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<Role>("cashier");
+  const [role, setRole] = useState<Role>("gate");
   const [warehouseId, setWarehouseId] = useState(locations[0]?.id ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
     <div className="fixed inset-0 z-20 grid place-items-center bg-black/70 p-4">
       <div className="panel max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-4">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-bold"><UserPlus size={18} className="text-ok" /> Staff &amp; Cashiers</h2>
+          <h2 className="flex items-center gap-2 font-bold"><UserPlus size={18} className="text-ok" /> Warehouse Staff</h2>
           <button className="btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
 
@@ -65,7 +65,6 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
           <label><span className="label">Role</span>
             <select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
               <option value="gate">Gate / Put-away (Level 1)</option>
-              <option value="cashier">Cashier (POS)</option>
               <option value="supervisor">Supervisor (Level 2)</option>
               <option value="manager">Manager (Operations)</option>
               <option value="owner">Owner (Admin)</option>

@@ -3,14 +3,14 @@ import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, Store,
 import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
-import DeadStockPanel from "@/components/warehouse/DeadStockPanel";
-import LedgerHistoryTable from "@/components/warehouse/LedgerHistoryTable";
-import LocationsModal from "@/components/warehouse/LocationsModal";
-import OwnerAnalyticsPanel from "@/components/shared/OwnerAnalyticsPanel";
-import OwnerEmployeesPanel from "@/components/shared/OwnerEmployeesPanel";
-import StaffModal from "@/components/shared/StaffModal";
-import StockAdjustmentModal from "@/components/warehouse/StockAdjustmentModal";
-import TransfersPanel from "@/components/warehouse/TransfersPanel";
+import DeadStockPanel from "@/components/owner/DeadStockPanel";
+import LocationsModal from "@/components/owner/LocationsModal";
+import OwnerAnalyticsPanel from "@/components/owner/OwnerAnalyticsPanel";
+import OwnerEmployeesPanel from "@/components/owner/OwnerEmployeesPanel";
+import StaffModal from "@/components/owner/StaffModal";
+import StockAdjustmentModal from "@/components/owner/StockAdjustmentModal";
+import LedgerHistoryTable from "@/components/manager/LedgerHistoryTable";
+import TransfersPanel from "@/components/manager/TransfersPanel";
 import { useStock } from "@/lib/useStock";
 
 type Tab = "overview" | "employees" | "transfers" | "audit";

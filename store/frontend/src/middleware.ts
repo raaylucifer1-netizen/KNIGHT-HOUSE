@@ -1,8 +1,11 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import type { Role } from "@/types/wms";
+import { ROLE_HOME, type Role } from "@/types/wms";
 
 const ACCESS: Record<string, Role[]> = {
+  "/owner": ["owner"],
+  "/manager": ["manager", "owner"],
+  "/supervisor": ["supervisor", "manager", "owner"],
   "/pos": ["cashier", "supervisor", "manager", "owner"],
   "/hrms": ["cashier", "supervisor", "manager", "owner"],
 };
@@ -35,9 +38,9 @@ export async function middleware(req: NextRequest) {
   if (!profile) return isPublic ? res : go("/login?error=no-profile");
 
   const role = profile.role as Role;
-  if (isPublic || path === "/") return go("/pos");
+  if (isPublic || path === "/") return go(ROLE_HOME[role] ?? "/pos");
   const rule = Object.entries(ACCESS).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
-  return rule && !rule[1].includes(role) ? go("/pos") : res;
+  return rule && !rule[1].includes(role) ? go(ROLE_HOME[role] ?? "/pos") : res;
 }
 
 export const config = { matcher: ["/((?!api|_next|favicon.ico|manifest.json|icon.svg).*)"] };
