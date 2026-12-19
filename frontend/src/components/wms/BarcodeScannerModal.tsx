@@ -43,9 +43,19 @@ export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan
     let timer: ReturnType<typeof setInterval> | null = null;
     let zxingControls: { stop: () => void } | null = null;
 
+    let lastCode = "";
+    let lastAt = 0;
+
     const finish = (raw: string) => {
       const code = raw.trim();
       if (!code || doneRef.current || cancelled) return;
+      const now = Date.now();
+      // Require 2 matching reads within 1s to eliminate single-frame 1D barcode misreads
+      if (code !== lastCode || now - lastAt > 1000) {
+        lastCode = code;
+        lastAt = now;
+        return;
+      }
       doneRef.current = true;
       if (navigator.vibrate) navigator.vibrate(80);
       onDetectedRef.current(code);
