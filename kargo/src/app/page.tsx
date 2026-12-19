@@ -7,27 +7,27 @@ import { createClient } from "@/lib/supabase/client";
 
 const ROLE_TARGETS: Record<string, { origin: string; next: string; label: string }> = {
   owner: {
-    origin: process.env.NEXT_PUBLIC_OWNER_URL || "https://knight-house-owner.vercel.app",
+    origin: process.env.NEXT_PUBLIC_OWNER_URL || "https://kargoowner.vercel.app",
     next: "/owner",
     label: "Warehouse Owner Console",
   },
   manager: {
-    origin: process.env.NEXT_PUBLIC_MANAGER_URL || "https://knight-house-manager.vercel.app",
+    origin: process.env.NEXT_PUBLIC_MANAGER_URL || "https://kargomanager.vercel.app",
     next: "/manager",
     label: "Warehouse Manager Portal",
   },
   supervisor: {
-    origin: process.env.NEXT_PUBLIC_SUPERVISOR_URL || "https://knight-house-supervisor.vercel.app",
+    origin: process.env.NEXT_PUBLIC_SUPERVISOR_URL || "https://kargosupervisor.vercel.app",
     next: "/supervisor",
     label: "Warehouse Supervisor Portal",
   },
   gate: {
-    origin: process.env.NEXT_PUBLIC_GATE_URL || "https://knight-house-gate.vercel.app",
+    origin: process.env.NEXT_PUBLIC_GATE_URL || "https://kargogate.vercel.app",
     next: "/gate",
     label: "Warehouse Gate Portal",
   },
   cashier: {
-    origin: process.env.NEXT_PUBLIC_POS_URL || "https://knight-house-pos.vercel.app",
+    origin: process.env.NEXT_PUBLIC_POS_URL || "https://kargobilling.vercel.app",
     next: "/cashier",
     label: "Store POS Terminal",
   },
