@@ -20,9 +20,9 @@ interface Shelf {
 function QrImg({ text }: { text: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
-    QRCode.toDataURL(text, { width: 160, margin: 1 }).then(setSrc).catch(() => {});
+    QRCode.toDataURL(text, { width: 220, margin: 2, errorCorrectionLevel: "M" }).then(setSrc).catch(() => {});
   }, [text]);
-  return src ? <img src={src} alt="QR" className="h-28 w-28 rounded bg-white p-1" /> : null;
+  return src ? <img src={src} alt="QR" className="h-32 w-32 shrink-0 rounded bg-white p-1" /> : null;
 }
 
 function LabelsDesk() {

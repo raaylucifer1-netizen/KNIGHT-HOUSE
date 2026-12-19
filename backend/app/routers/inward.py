@@ -90,7 +90,7 @@ async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(
             "receiver_name": body.receiver_name,
             "destination": body.destination,
             "notes": body.notes,
-            "encrypted_token": _encrypt_payload(payload),
+            "encrypted_token": _encrypt_payload({"sn": sn, "mid": mat["id"]}),
             "created_by": str(user.id),
         })
 
@@ -113,10 +113,25 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
     dec = _decrypt_token(code)
     if dec:
         sn = dec.get("sn", "")
+        lbl = (await db.table("serialized_labels")
+               .select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)")
+               .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
         box = (await db.table("stock_boxes")
                .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
                .eq("serial_no", sn).limit(1).execute()).data
-        return {"kind": "box", "encrypted": True, "payload": dec, "box": box[0] if box else None}
+        if lbl:
+            l = lbl[0]
+            m = l["materials"]
+            payload = {
+                "sn": l["serial_no"], "mid": l["material_id"], "sku": m["sku_code"], "name": m["name"],
+                "hsn": l.get("hsn_code") or m.get("hsn_code") or "",
+                "price": l.get("unit_price") or m.get("selling_price") or m.get("mrp") or 0,
+                "qty": l["quantity"], "unit": m["unit"], "from": l.get("sender_name") or "",
+                "to": l.get("receiver_name") or "", "dest": l.get("destination") or "", "notes": l.get("notes") or "",
+            }
+        else:
+            payload = dec
+        return {"kind": "box", "encrypted": True, "payload": payload, "box": box[0] if box else None}
 
     lbl = (await db.table("serialized_labels").select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)").eq("owner_id", oid).eq("serial_no", code).limit(1).execute()).data
     if lbl:
