@@ -60,7 +60,7 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
 
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
           <label><span className="label">Full Name</span><input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Nitin" /></label>
-          <label><span className="label">Email</span><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cashier@store.com" /></label>
+          <label><span className="label">Email</span><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="staff@company.com" /></label>
           <label><span className="label">Password</span><input className="input" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 6 chars" /></label>
           <label><span className="label">Role</span>
             <select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>

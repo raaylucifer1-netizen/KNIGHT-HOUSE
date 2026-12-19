@@ -1,5 +1,5 @@
 "use client";
-import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, Store, UserPlus } from "lucide-react";
+import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
@@ -16,7 +16,8 @@ import { useStock } from "@/lib/useStock";
 type Tab = "overview" | "employees" | "transfers" | "audit";
 
 function Control() {
-  const { warehouses } = useSession();
+  const { warehouses: allLocations } = useSession();
+  const warehouses = allLocations.filter((w) => w.location_type !== "store");
   const [tab, setTab] = useState<Tab>("overview");
   const [warehouseId, setWarehouse] = useState("");
   const [modal, setModal] = useState(false);
@@ -29,12 +30,12 @@ function Control() {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <select className="input max-w-xs" value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} aria-label="Warehouse">
-          <option value="">All Warehouses &amp; Stores</option>
+          <option value="">All Warehouses</option>
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
         <div className="ml-auto flex flex-wrap gap-2">
           <button className="btn" onClick={() => setStaffModal(true)}><UserPlus size={16} /> Add Staff</button>
-          <button className="btn" onClick={() => setLocModal(true)}><Building2 size={16} /> Locations</button>
+          <button className="btn" onClick={() => setLocModal(true)}><Building2 size={16} /> Warehouses</button>
           <button className="btn border-warn text-warn" onClick={() => setModal(true)}><SlidersHorizontal size={16} /> Adjustment</button>
         </div>
       </div>
@@ -42,7 +43,7 @@ function Control() {
       <div className="flex flex-wrap gap-2">
         {([
           ["overview", "Overview & Profit"],
-          ["employees", "Employees & Cashiers"],
+          ["employees", "Warehouse Staff"],
           ["transfers", "Transfers"],
           ["audit", "Audit Log"],
         ] as const).map(([key, label]) => (
@@ -58,8 +59,8 @@ function Control() {
         <section className="panel space-y-3 border-ok/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-ok">Your KNIGHT Cloud Ecosystem is Ready</h2>
-              <p className="text-xs text-muted">Complete these quick steps to launch your warehouse &amp; store network:</p>
+              <h2 className="text-sm font-bold text-ok">Your KARGO Warehouse Ecosystem is Ready</h2>
+              <p className="text-xs text-muted">Complete these quick steps to launch your warehouse network:</p>
             </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
@@ -68,8 +69,8 @@ function Control() {
               <p className="mt-1 text-muted">{warehouses[0]?.name ?? "Created"} · Starter shelf A-01-R1 ready</p>
             </div>
             <button type="button" onClick={() => setLocModal(true)} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
-              <p className="flex items-center gap-1.5 font-semibold"><Store size={14} className="text-ok" /> 2. Add Retail Store</p>
-              <p className="mt-1 text-muted">{warehouses.some((w) => w.location_type === "store") ? "Store added ✓" : "Create your first store for POS"}</p>
+              <p className="flex items-center gap-1.5 font-semibold"><Building2 size={14} className="text-ok" /> 2. Add Warehouse Hub</p>
+              <p className="mt-1 text-muted">{warehouses.length > 1 ? `${warehouses.length} hubs active ✓` : "Add another warehouse hub"}</p>
             </button>
             <Link href="/manager" className="rounded border border-line bg-field p-3 hover:border-muted">
               <p className="flex items-center gap-1.5 font-semibold"><PackagePlus size={14} className="text-ok" /> 3. Add Products</p>
@@ -77,15 +78,14 @@ function Control() {
             </Link>
             <button type="button" onClick={() => setTab("employees")} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
               <p className="flex items-center gap-1.5 font-semibold"><UserPlus size={14} className="text-ok" /> 4. Invite Staff</p>
-              <p className="mt-1 text-muted">Create Gate, Supervisor, Manager &amp; Cashier logins</p>
+              <p className="mt-1 text-muted">Create Gate, Supervisor &amp; Manager logins</p>
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
             <span>Dedicated Portals:</span>
-            <a href="https://knight-house-gate.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Gate (L1)</a> ·
-            <a href="https://knight-house-supervisor.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Supervisor (L2)</a> ·
-            <a href="https://knight-house-manager.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Manager</a> ·
-            <a href="https://knight-house-pos.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Store POS</a> ·
+            <a href="https://kargogate.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Gate (L1)</a> ·
+            <a href="https://kargosupervisor.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Supervisor (L2)</a> ·
+            <a href="https://kargomanager.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Manager</a> ·
             <Link href="/labels" className="inline-flex items-center gap-1 text-ok hover:underline"><QrCode size={11} /> Labels</Link>
           </div>
         </section>
