@@ -3,15 +3,31 @@
 @tailwind utilities;
 
 :root { color-scheme: dark; }
-body { @apply bg-canvas text-ink font-sans antialiased selection:bg-ok/20; }
-:focus-visible { @apply outline outline-2 outline-offset-1 outline-out; }
+
+body {
+  @apply bg-canvas text-ink font-sans antialiased selection:bg-ok/25;
+  background-image:
+    radial-gradient(ellipse 65% 40% at 50% -10%, rgba(16, 185, 129, 0.08), transparent 65%),
+    radial-gradient(ellipse 40% 30% at 100% 0%, rgba(59, 130, 246, 0.05), transparent 60%);
+  background-attachment: fixed;
+}
+
+:focus-visible { @apply outline outline-2 outline-offset-1 outline-ok/70; }
 
 @layer components {
-  .panel { @apply rounded-lg border border-line bg-panel/95 shadow-sm; }
-  .input { @apply w-full min-h-[42px] rounded-lg border border-line bg-field px-3 text-sm text-ink placeholder:text-muted transition-colors focus:border-muted disabled:opacity-50; }
-  .label { @apply mb-1 block text-[11px] font-medium uppercase tracking-wider text-muted; }
-  .btn { @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-line bg-field px-3.5 text-sm font-medium transition-colors hover:border-muted hover:bg-panel disabled:opacity-50; }
+  .panel {
+    @apply rounded-xl border border-line/90 bg-panel/95 shadow-[0_8px_30px_rgba(0,0,0,0.35)] backdrop-blur-sm;
+  }
+  .input {
+    @apply w-full min-h-[42px] rounded-lg border border-line bg-field/90 px-3 text-sm text-ink placeholder:text-muted/70 transition-all focus:border-ok/60 focus:bg-field disabled:opacity-50;
+  }
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted;
+  }
+  .btn {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-line bg-field/90 px-3.5 text-sm font-medium transition-all hover:border-muted/80 hover:bg-panel active:scale-[0.99] disabled:opacity-50;
+  }
   .num { @apply font-mono tabular-nums; }
-  .th { @apply px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted; }
-  .td { @apply border-t border-line px-3 py-2.5 text-sm; }
+  .th { @apply px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-muted bg-field/40; }
+  .td { @apply border-t border-line/70 px-3 py-2.5 text-sm; }
 }

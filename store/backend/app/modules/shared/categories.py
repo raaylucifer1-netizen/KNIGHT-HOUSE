@@ -7,7 +7,7 @@ from supabase import AsyncClient
 from ...core.database import get_db
 from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles
 from ...schemas.wms import CategoryCreate
-from ..warehouse.wms_service import fetch_all
+from ...core.store_utils import fetch_all
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 editors = require_roles(["manager", "owner"])

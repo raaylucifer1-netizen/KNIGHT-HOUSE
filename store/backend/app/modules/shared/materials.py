@@ -4,11 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
+from ...core.store_utils import fetch_all
 from ...core.database import get_db
 from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
 from ...schemas.wms import MaterialCreate, MaterialUpdate
-from ..warehouse.inward import _decrypt_token
-from ..warehouse.wms_service import fetch_all
 
 router = APIRouter(prefix="/api/materials", tags=["materials"])
 editors = require_roles(["manager", "owner"])
@@ -41,26 +40,11 @@ async def lookup_by_barcode(code: str, warehouse_id: UUID | None = None,
     oid = owner_scope_id(user)
     mat = None
 
-    if clean.startswith("KNT1:") or clean.startswith("SN-"):
-        dec = _decrypt_token(clean) if clean.startswith("KNT1:") else None
-        sn = dec.get("sn") if dec else clean
-        if sn:
-            lbl = (await db.table("serialized_labels").select("material_id").eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
-            if lbl:
-                m_res = await db.table("materials").select("*").eq("id", lbl[0]["material_id"]).limit(1).execute()
-                if m_res.data:
-                    mat = m_res.data[0]
-        if not mat and dec and dec.get("mid"):
-            m_res = await db.table("materials").select("*").eq("id", dec["mid"]).eq("owner_id", oid).limit(1).execute()
-            if m_res.data:
-                mat = m_res.data[0]
-
-    if not mat:
-        res = await db.table("materials").select("*").eq("owner_id", oid).eq("barcode", clean).limit(1).execute()
-        if not res.data:
-            res = await db.table("materials").select("*").eq("owner_id", oid).eq("sku_code", clean).limit(1).execute()
-        if res.data:
-            mat = res.data[0]
+    res = await db.table("materials").select("*").eq("owner_id", oid).eq("barcode", clean).limit(1).execute()
+    if not res.data:
+        res = await db.table("materials").select("*").eq("owner_id", oid).eq("sku_code", clean).limit(1).execute()
+    if res.data:
+        mat = res.data[0]
     if not mat:
         raise HTTPException(404, f"No product found for barcode '{clean}'")
     wh = scoped_warehouse(user, warehouse_id)
