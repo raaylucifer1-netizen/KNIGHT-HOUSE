@@ -1,0 +1,217 @@
+import secrets
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from postgrest.exceptions import APIError
+from supabase import AsyncClient
+
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, require_roles, validate_real_email
+from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.get("/me", response_model=CurrentUser)
+async def me(user: CurrentUser = Depends(get_current_user)):
+    return user
+
+
+@router.post("/signup-owner", status_code=201)
+async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    try:
+        auth_res = await db.auth.sign_up({"email": email, "password": body.password})
+    except Exception as e:
+        raise HTTPException(400, f"Signup failed: {e}")
+
+    if not auth_res.user:
+        raise HTTPException(400, "Could not create user account")
+    uid = str(auth_res.user.id)
+
+    await db.table("profiles").upsert({
+        "id": uid,
+        "full_name": body.full_name,
+        "role": "owner",
+        "warehouse_id": None,
+        "owner_id": uid,
+    }).execute()
+
+    try:
+        await db.table("warehouses").insert({
+            "name": body.business_name,
+            "location": body.location,
+            "location_type": "warehouse",
+            "owner_id": uid,
+        }).execute()
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, "Business/Warehouse name already exists")
+        raise
+
+    return {
+        "message": "Account created! Please check your email inbox to verify your email before signing in.",
+        "email": email,
+        "email_verified": bool(auth_res.user.email_confirmed_at),
+    }
+
+
+@router.get("/warehouses")
+async def warehouses(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    q = db.table("warehouses").select("id,name,location,location_type").order("name")
+    if user.role != "owner":
+        q = q.eq("id", str(user.warehouse_id))
+    elif user.owner_id:
+        q = q.eq("owner_id", str(user.owner_id))
+    return (await q.execute()).data
+
+
+@router.get("/locations")
+async def all_locations(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    """All warehouses and stores for the owner's organization."""
+    q = db.table("warehouses").select("id,name,location,location_type").order("name")
+    if user.owner_id:
+        q = q.eq("owner_id", str(user.owner_id))
+    return (await q.execute()).data
+
+
+@router.post("/locations", status_code=201)
+async def create_location(body: LocationCreate, user: CurrentUser = Depends(require_roles(["owner"])),
+                          db: AsyncClient = Depends(get_db)):
+    payload = body.model_dump(mode="json") | {"owner_id": str(user.owner_id or user.id)}
+    try:
+        return (await db.table("warehouses").insert(payload).execute()).data[0]
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, "Location with this name already exists")
+        raise
+
+
+@router.get("/staff")
+async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: AsyncClient = Depends(get_db)):
+    oid = str(user.owner_id or user.id)
+    profiles = (await db.table("profiles")
+                .select("*,warehouses:warehouses!profiles_warehouse_id_fkey(name)")
+                .eq("owner_id", oid)
+                .order("created_at", desc=True).execute()).data
+    users = await db.auth.admin.list_users()
+    user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}
+    return [{**p, **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
+
+
+@router.post("/staff", status_code=201)
+async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_roles(["owner"])),
+                       db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    try:
+        created = await db.auth.admin.create_user({
+            "email": email,
+            "password": body.password,
+            "email_confirm": True,
+        })
+    except Exception as e:
+        raise HTTPException(400, f"Could not create auth user: {e}")
+
+    uid = created.user.id
+    oid = str(user.owner_id or user.id)
+    row = {
+        "id": str(uid),
+        "full_name": body.full_name,
+        "role": body.role,
+        "warehouse_id": str(body.warehouse_id) if body.role != "owner" and body.warehouse_id else None,
+        "owner_id": oid,
+    }
+    res = await db.table("profiles").upsert(row).execute()
+    return res.data[0]
+
+
+@router.patch("/staff/{user_id}")
+async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Depends(require_roles(["owner"])),
+                       db: AsyncClient = Depends(get_db)):
+    changes = body.model_dump(mode="json", exclude_unset=True)
+    if changes.get("role") == "owner":
+        changes["warehouse_id"] = None
+    if not changes:
+        raise HTTPException(400, "Nothing to update")
+    oid = str(user.owner_id or user.id)
+    res = await db.table("profiles").update(changes).eq("id", str(user_id)).eq("owner_id", oid).execute()
+    if not res.data:
+        raise HTTPException(404, "Staff member not found")
+    return res.data[0]
+
+
+@router.post("/invites", status_code=201)
+async def create_invite(body: InviteCreate, user: CurrentUser = Depends(require_roles(["owner"])),
+                        db: AsyncClient = Depends(get_db)):
+    token = secrets.token_urlsafe(16)
+    oid = str(user.owner_id or user.id)
+    inv = (await db.table("staff_invites").insert({
+        "token": token,
+        "owner_id": oid,
+        "role": body.role,
+        "warehouse_id": str(body.warehouse_id),
+        "created_by": str(user.id),
+    }).execute()).data[0]
+    return inv
+
+
+@router.get("/invites/{token}")
+async def get_invite(token: str, db: AsyncClient = Depends(get_db)):
+    res = (await db.table("staff_invites")
+           .select("id,role,warehouse_id,used_at,expires_at,warehouses(name),owner:profiles!staff_invites_owner_id_fkey(full_name)")
+           .eq("token", token).limit(1).execute()).data
+    if not res:
+        raise HTTPException(404, "Invalid invite link")
+    inv = res[0]
+    if inv.get("used_at"):
+        raise HTTPException(400, "This invite link has already been used")
+    if datetime.fromisoformat(inv["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(400, "This invite link has expired")
+    return {
+        "role": inv["role"],
+        "warehouse_name": inv["warehouses"]["name"] if inv.get("warehouses") else "",
+        "owner_name": inv["owner"]["full_name"] if inv.get("owner") else "Owner",
+    }
+
+
+@router.post("/invites/{token}/accept", status_code=201)
+async def accept_invite(token: str, body: InviteAccept, db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    res = await db.table("staff_invites").select("*").eq("token", token).limit(1).execute()
+    if not res.data:
+        raise HTTPException(404, "Invalid invite link")
+    inv = res.data[0]
+    if inv.get("used_at"):
+        raise HTTPException(400, "This invite link has already been used")
+    if datetime.fromisoformat(inv["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(400, "This invite link has expired")
+
+    try:
+        auth_res = await db.auth.sign_up({"email": email, "password": body.password})
+    except Exception as e:
+        raise HTTPException(400, f"Registration failed: {e}")
+
+    if not auth_res.user:
+        raise HTTPException(400, "Could not create account")
+    uid = str(auth_res.user.id)
+
+    await db.table("profiles").upsert({
+        "id": uid,
+        "full_name": body.full_name,
+        "role": inv["role"],
+        "warehouse_id": inv["warehouse_id"],
+        "owner_id": inv["owner_id"],
+    }).execute()
+
+    await db.table("staff_invites").update({
+        "used_by": uid,
+        "used_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", inv["id"]).execute()
+
+    return {
+        "message": "Account created! Check your email inbox to verify your email, then sign in.",
+        "role": inv["role"],
+        "email": email,
+        "email_verified": bool(auth_res.user.email_confirmed_at),
+    }

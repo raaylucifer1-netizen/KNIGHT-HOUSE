@@ -1,0 +1,315 @@
+import base64
+import hashlib
+import json
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import APIRouter, Depends, HTTPException
+from postgrest.exceptions import APIError
+from supabase import AsyncClient
+
+from ...core.config import get_settings
+from ...core.database import get_db
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, PutawayInput, ShelfCreate
+
+router = APIRouter(prefix="/api/inward", tags=["inward"])
+managers = require_roles(["manager", "owner"])
+supervisors_plus = require_roles(["supervisor", "manager", "owner"])
+
+
+def _fernet() -> Fernet:
+    s = get_settings()
+    secret = s.SUPABASE_JWT_SECRET or s.SUPABASE_SERVICE_ROLE_KEY
+    key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
+    return Fernet(key)
+
+
+def _encrypt_payload(data: dict) -> str:
+    raw = json.dumps(data, separators=(",", ":")).encode()
+    return "KNT1:" + _fernet().encrypt(raw).decode()
+
+
+def _decrypt_token(token: str) -> dict | None:
+    if not token.startswith("KNT1:"):
+        return None
+    try:
+        raw = _fernet().decrypt(token[5:].encode())
+        return json.loads(raw.decode())
+    except (InvalidToken, ValueError):
+        return None
+
+
+@router.get("/labels", dependencies=[Depends(managers)])
+async def list_labels(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    return (await db.table("serialized_labels")
+            .select("*, materials(sku_code,name,unit)")
+            .eq("owner_id", oid)
+            .order("created_at", desc=True).limit(100).execute()).data
+
+
+@router.post("/labels/generate", status_code=201, dependencies=[Depends(managers)])
+async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(get_current_user),
+                          db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    m_res = await db.table("materials").select("*").eq("id", str(body.material_id)).eq("owner_id", oid).limit(1).execute()
+    if not m_res.data:
+        raise HTTPException(404, "Material not found")
+    mat = m_res.data[0]
+    tz = ZoneInfo(get_settings().TIMEZONE)
+    day = datetime.now(tz).strftime("%y%m%d")
+
+    rows = []
+    for _ in range(body.batch_count):
+        sn = f"SN-{day}-{uuid4().hex[:6].upper()}"
+        payload = {
+            "sn": sn,
+            "mid": mat["id"],
+            "sku": mat["sku_code"],
+            "name": mat["name"],
+            "hsn": body.hsn_code or mat.get("hsn_code") or "",
+            "price": float(body.unit_price) if body.unit_price is not None else float(mat.get("selling_price") or mat.get("mrp") or 0),
+            "qty": float(body.quantity),
+            "unit": mat["unit"],
+            "from": body.sender_name or "",
+            "to": body.receiver_name or "",
+            "dest": body.destination or "",
+            "notes": body.notes or "",
+        }
+        rows.append({
+            "serial_no": sn,
+            "owner_id": oid,
+            "material_id": mat["id"],
+            "quantity": float(body.quantity),
+            "hsn_code": payload["hsn"] or None,
+            "unit_price": payload["price"],
+            "sender_name": body.sender_name,
+            "receiver_name": body.receiver_name,
+            "destination": body.destination,
+            "notes": body.notes,
+            "encrypted_token": _encrypt_payload({"sn": sn, "mid": mat["id"]}),
+            "created_by": str(user.id),
+        })
+
+    created = (await db.table("serialized_labels").insert(rows).execute()).data
+    return [{**c, "materials": {"sku_code": mat["sku_code"], "name": mat["name"], "unit": mat["unit"]}} for c in created]
+
+
+@router.post("/decode")
+async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    code = body.code.strip()
+    oid = owner_scope_id(user)
+
+    if code.upper().startswith("LOC:"):
+        shelf_code = code[4:].strip()
+        s_res = await db.table("warehouse_shelves").select("*, warehouses(name)").eq("owner_id", oid).eq("shelf_code", shelf_code).limit(1).execute()
+        if not s_res.data:
+            raise HTTPException(404, f"Shelf '{shelf_code}' not found")
+        return {"kind": "shelf", "shelf": s_res.data[0]}
+
+    dec = _decrypt_token(code)
+    if dec:
+        sn = dec.get("sn", "")
+        lbl = (await db.table("serialized_labels")
+               .select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)")
+               .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
+        box = (await db.table("stock_boxes")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .eq("serial_no", sn).limit(1).execute()).data
+        if lbl:
+            l = lbl[0]
+            m = l["materials"]
+            payload = {
+                "sn": l["serial_no"], "mid": l["material_id"], "sku": m["sku_code"], "name": m["name"],
+                "hsn": l.get("hsn_code") or m.get("hsn_code") or "",
+                "price": l.get("unit_price") or m.get("selling_price") or m.get("mrp") or 0,
+                "qty": l["quantity"], "unit": m["unit"], "from": l.get("sender_name") or "",
+                "to": l.get("receiver_name") or "", "dest": l.get("destination") or "", "notes": l.get("notes") or "",
+            }
+        else:
+            payload = dec
+        return {"kind": "box", "encrypted": True, "payload": payload, "box": box[0] if box else None}
+
+    lbl = (await db.table("serialized_labels").select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)").eq("owner_id", oid).eq("serial_no", code).limit(1).execute()).data
+    if lbl:
+        l = lbl[0]
+        m = l["materials"]
+        box = (await db.table("stock_boxes")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .eq("serial_no", code).limit(1).execute()).data
+        return {
+            "kind": "box",
+            "encrypted": False,
+            "payload": {
+                "sn": l["serial_no"], "mid": l["material_id"], "sku": m["sku_code"], "name": m["name"],
+                "hsn": l.get("hsn_code") or m.get("hsn_code") or "", "price": l.get("unit_price") or m.get("selling_price") or m.get("mrp") or 0,
+                "qty": l["quantity"], "unit": m["unit"], "from": l.get("sender_name") or "",
+                "to": l.get("receiver_name") or "", "dest": l.get("destination") or "", "notes": l.get("notes") or "",
+            },
+            "box": box[0] if box else None,
+        }
+
+    raise HTTPException(404, "Unrecognized encrypted QR or serial number")
+
+
+@router.get("/shelves")
+async def list_shelves(warehouse_id: UUID | None = None, user: CurrentUser = Depends(get_current_user),
+                       db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    wh = scoped_warehouse(user, warehouse_id)
+    q = db.table("warehouse_shelves").select("*, warehouses(name)").eq("owner_id", oid).order("shelf_code")
+    if wh:
+        q = q.eq("warehouse_id", str(wh))
+    return (await q.execute()).data
+
+
+@router.post("/shelves", status_code=201, dependencies=[Depends(managers)])
+async def create_shelf(body: ShelfCreate, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    oid = owner_scope_id(user)
+    payload = body.model_dump(mode="json") | {"owner_id": oid, "shelf_code": body.shelf_code.upper()}
+    try:
+        return (await db.table("warehouse_shelves").insert(payload).execute()).data[0]
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, "Shelf code already exists in this warehouse")
+        raise
+
+
+@router.post("/gate-entry", status_code=201)
+async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    scoped_warehouse(user, body.warehouse_id)
+    oid = owner_scope_id(user)
+    status = "DAMAGED" if body.gate_action == "DAMAGE" else "PENDING_INSPECTION"
+    try:
+        return (await db.table("stock_boxes").insert({
+            "serial_no": body.serial_no.strip(),
+            "owner_id": oid,
+            "warehouse_id": str(body.warehouse_id),
+            "material_id": str(body.material_id),
+            "quantity": float(body.quantity),
+            "damaged_qty": float(body.damaged_qty),
+            "gate_action": body.gate_action,
+            "status": status,
+            "gate_remarks": body.remarks,
+            "gate_by": str(user.id),
+        }).execute()).data[0]
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, f"Serial '{body.serial_no}' already recorded at gate")
+        raise
+
+
+@router.get("/gate-mine")
+async def gate_mine(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    uid = str(user.id)
+    return (await db.table("stock_boxes")
+            .select("*, materials(sku_code,name,unit), warehouses(name)")
+            .or_(f"gate_by.eq.{uid},putaway_by.eq.{uid}")
+            .order("gate_at", desc=True).limit(50).execute()).data
+
+
+@router.get("/pending-inspection", dependencies=[Depends(supervisors_plus)])
+async def pending_inspection(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    wh_ids = [str(user.warehouse_id)] if user.role != "owner" and user.warehouse_id else await owner_warehouse_ids(db, user)
+    if not wh_ids:
+        return []
+    return (await db.table("stock_boxes")
+            .select("*, materials(sku_code,name,unit,hsn_code), warehouses(name), gate_user:profiles!stock_boxes_gate_by_fkey(full_name,employee_code)")
+            .in_("warehouse_id", wh_ids)
+            .in_("status", ["PENDING_INSPECTION", "DAMAGED"])
+            .order("gate_at", desc=True).limit(100).execute()).data
+
+
+@router.post("/inspect/{box_id}", dependencies=[Depends(supervisors_plus)])
+async def inspect_box(box_id: UUID, body: InspectBoxInput, user: CurrentUser = Depends(get_current_user),
+                      db: AsyncClient = Depends(get_db)):
+    res = await db.table("stock_boxes").select("*").eq("id", str(box_id)).limit(1).execute()
+    if not res.data:
+        raise HTTPException(404, "Box entry not found")
+    box = res.data[0]
+    if box["status"] not in ("PENDING_INSPECTION", "DAMAGED"):
+        raise HTTPException(400, f"Box already {box['status']}")
+
+    if body.action == "APPROVE":
+        # Post IN to main warehouse stock_ledger only after Supervisor approval!
+        await db.table("stock_ledger").insert({
+            "warehouse_id": box["warehouse_id"],
+            "material_id": box["material_id"],
+            "txn_type": "IN" if box["gate_action"] == "IN" else "OUT",
+            "quantity": float(box["quantity"]),
+            "challan_no": box["serial_no"],
+            "remarks": body.remarks or f"Inspected & approved ({box['serial_no']})",
+            "created_by": str(user.id),
+        }).execute()
+        new_status = "INSPECTED_APPROVED" if box["gate_action"] == "IN" else "SHELVED"
+    elif body.action == "DAMAGE":
+        new_status = "DAMAGED"
+    else:
+        new_status = "REJECTED"
+
+    return (await db.table("stock_boxes").update({
+        "status": new_status,
+        "inspected_by": str(user.id),
+        "inspected_at": datetime.now(timezone.utc).isoformat(),
+        "inspection_remarks": body.remarks,
+    }).eq("id", str(box_id)).execute()).data[0]
+
+
+@router.get("/ready-for-putaway")
+async def ready_for_putaway(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    wh_ids = [str(user.warehouse_id)] if user.role != "owner" and user.warehouse_id else await owner_warehouse_ids(db, user)
+    if not wh_ids:
+        return []
+    return (await db.table("stock_boxes")
+            .select("id,serial_no,warehouse_id,material_id,quantity,status,materials(sku_code,name,unit),warehouses(name)")
+            .in_("warehouse_id", wh_ids)
+            .eq("status", "INSPECTED_APPROVED")
+            .order("inspected_at", desc=True).limit(50).execute()).data
+
+
+@router.post("/putaway")
+async def putaway_box(body: PutawayInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    sn = body.serial_no.strip()
+    sc = body.shelf_code.strip()
+    if sc.upper().startswith("LOC:"):
+        sc = sc[4:].strip()
+    sc = sc.upper()
+
+    box_res = await db.table("stock_boxes").select("*").eq("serial_no", sn).limit(1).execute()
+    if not box_res.data:
+        raise HTTPException(404, f"Box '{sn}' not found")
+    box = box_res.data[0]
+    if box["status"] != "INSPECTED_APPROVED":
+        raise HTTPException(400, f"Box must be INSPECTED_APPROVED before shelf put-away (current: {box['status']})")
+
+    shelf_res = await db.table("warehouse_shelves").select("*").eq("warehouse_id", box["warehouse_id"]).eq("shelf_code", sc).limit(1).execute()
+    if not shelf_res.data:
+        raise HTTPException(404, f"Shelf '{sc}' not found in this warehouse")
+    shelf = shelf_res.data[0]
+
+    return (await db.table("stock_boxes").update({
+        "shelf_id": shelf["id"],
+        "status": "SHELVED",
+        "putaway_by": str(user.id),
+        "putaway_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", box["id"]).execute()).data[0]
+
+
+@router.get("/shelf-stock", dependencies=[Depends(supervisors_plus)])
+async def shelf_stock(warehouse_id: UUID | None = None, user: CurrentUser = Depends(get_current_user),
+                      db: AsyncClient = Depends(get_db)):
+    """Visible ONLY to Level 2 (Supervisor) and above."""
+    wh = scoped_warehouse(user, warehouse_id)
+    wh_ids = [str(wh)] if wh else await owner_warehouse_ids(db, user)
+    if not wh_ids:
+        return []
+    return (await db.table("stock_boxes")
+            .select("*, materials(sku_code,name,unit), warehouses(name), "
+                    "warehouse_shelves(shelf_code,zone,rack), "
+                    "putaway_user:profiles!stock_boxes_putaway_by_fkey(full_name,employee_code)")
+            .in_("warehouse_id", wh_ids)
+            .eq("status", "SHELVED")
+            .order("putaway_at", desc=True).limit(100).execute()).data

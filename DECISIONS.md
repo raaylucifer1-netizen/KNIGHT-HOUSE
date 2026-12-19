@@ -168,3 +168,10 @@ This document tracks all product requirements, user prompts, architectural decis
   - Backend: `app/modules/warehouse/` (`stock.py`, `inward.py`, `transfers.py`, `wms_service.py`), `app/modules/store/` (`pos.py`), `app/modules/shared/` (`auth.py`, `categories.py`, `materials.py`, `reports.py`, `hrms.py`).
   - Frontend Routes: `app/(warehouse)/` (`gate`, `supervisor`, `manager`, `labels`), `app/(store)/` (`pos`), `app/(admin)/` (`owner`, `hrms`), `app/(auth)/` (`login`, `signup`, `join`).
   - Frontend Components: `components/warehouse/`, `components/store/`, `components/shared/`, `components/layout/`, `components/ui/`.
+
+---
+
+## 19. Complete Physical Split: `warehouse/` vs `store/`
+- **User Decision**:
+  - Completely separate Warehouse (`warehouse/backend`, `warehouse/frontend`) and Store (`store/backend`, `store/frontend`) at the root directory level.
+  - Remove POS from all Warehouse dashboards (Gate, Supervisor, Manager, Owner) — POS runs exclusively from its dedicated `store/` app & URL (`knight-house-pos.vercel.app` + `knight-house-store-api.vercel.app`).
