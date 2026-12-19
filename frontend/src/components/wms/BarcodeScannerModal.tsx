@@ -1,9 +1,20 @@
 "use client";
-import { Html5Qrcode } from "html5-qrcode";
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { Camera, RotateCcw, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan Barcode" }: {
+const SUPPORTED_FORMATS = [
+  Html5QrcodeSupportedFormats.QR_CODE,
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.ITF,
+];
+
+export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan Barcode / QR" }: {
   onDetected: (code: string) => void;
   onClose: () => void;
   title?: string;
@@ -28,26 +39,41 @@ export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan
       return;
     }
 
-    const scanner = new Html5Qrcode(readerId);
+    const scanner = new Html5Qrcode(readerId, {
+      formatsToSupport: SUPPORTED_FORMATS,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false,
+    });
     let active = true;
 
     const onSuccess = (decodedText: string) => {
       if (doneRef.current) return;
       doneRef.current = true;
+      if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(80);
       scanner.stop().catch(() => {}).finally(() => {
         if (active) onDetectedRef.current(decodedText.trim());
       });
     };
 
+    const scanConfig = {
+      fps: 15,
+      qrbox: (viewW: number, viewH: number) => ({
+        width: Math.max(220, Math.floor(viewW * 0.85)),
+        height: Math.max(120, Math.floor(viewH * 0.5)),
+      }),
+      videoConstraints: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+      disableFlip: false,
+    };
+
     const startCamera = async () => {
       try {
-        await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 150 } }, onSuccess, () => {});
+        await scanner.start({ facingMode: "environment" }, scanConfig, onSuccess, () => {});
         if (active) setStatus("scanning");
-      } catch (firstErr) {
+      } catch {
         try {
           const cams = await Html5Qrcode.getCameras();
-          if (!cams.length) throw firstErr;
-          await scanner.start(cams[cams.length - 1].id, { fps: 10, qrbox: { width: 250, height: 150 } }, onSuccess, () => {});
+          if (!cams.length) throw new Error("No camera found on device");
+          await scanner.start(cams[cams.length - 1].id, scanConfig, onSuccess, () => {});
           if (active) setStatus("scanning");
         } catch (err) {
           if (!active) return;
@@ -93,12 +119,15 @@ export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan
           <h2 className="flex items-center gap-2 font-bold"><Camera size={18} className="text-ok" /> {title}</h2>
           <button type="button" className="btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
-        <div className="relative min-h-[240px] w-full overflow-hidden rounded border border-line bg-black">
+        <div className="relative min-h-[260px] w-full overflow-hidden rounded border border-line bg-black">
           <div id={readerId} className="w-full" />
           {status === "starting" && (
             <div className="absolute inset-0 grid place-items-center text-xs text-muted">Starting camera...</div>
           )}
         </div>
+        {status === "scanning" && (
+          <p className="text-center text-xs text-ok">Point camera at Barcode or QR — auto-detects immediately</p>
+        )}
         {error && (
           <div role="alert" className="space-y-2 rounded border border-warn/50 bg-field p-2.5 text-xs text-warn">
             <p>{error}</p>
