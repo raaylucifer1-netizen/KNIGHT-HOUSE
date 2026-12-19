@@ -1,25 +1,24 @@
 "use client";
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
+import { BrowserMultiFormatReader } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
 import { Camera, RotateCcw, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-const SUPPORTED_FORMATS = [
-  Html5QrcodeSupportedFormats.QR_CODE,
-  Html5QrcodeSupportedFormats.EAN_13,
-  Html5QrcodeSupportedFormats.EAN_8,
-  Html5QrcodeSupportedFormats.UPC_A,
-  Html5QrcodeSupportedFormats.UPC_E,
-  Html5QrcodeSupportedFormats.CODE_128,
-  Html5QrcodeSupportedFormats.CODE_39,
-  Html5QrcodeSupportedFormats.ITF,
-];
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
+}
+declare global {
+  interface Window {
+    BarcodeDetector?: new (opts?: { formats: string[] }) => NativeBarcodeDetector;
+  }
+}
 
 export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan Barcode / QR" }: {
   onDetected: (code: string) => void;
   onClose: () => void;
   title?: string;
 }) {
-  const readerId = useId().replace(/:/g, "");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<"starting" | "scanning" | "error">("starting");
   const [error, setError] = useState("");
   const [manual, setManual] = useState("");
@@ -35,74 +34,93 @@ export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan
 
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setStatus("error");
-      setError("Camera API unavailable in this browser context. Make sure you are on the HTTPS link.");
+      setError("Camera API unavailable. Make sure you are on the HTTPS link.");
       return;
     }
 
-    const scanner = new Html5Qrcode(readerId, {
-      formatsToSupport: SUPPORTED_FORMATS,
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      verbose: false,
-    });
-    let active = true;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let zxingControls: { stop: () => void } | null = null;
 
-    const onSuccess = (decodedText: string) => {
-      if (doneRef.current) return;
+    const finish = (raw: string) => {
+      const code = raw.trim();
+      if (!code || doneRef.current || cancelled) return;
       doneRef.current = true;
-      if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(80);
-      scanner.stop().catch(() => {}).finally(() => {
-        if (active) onDetectedRef.current(decodedText.trim());
-      });
+      if (navigator.vibrate) navigator.vibrate(80);
+      onDetectedRef.current(code);
     };
 
-    const scanConfig = {
-      fps: 15,
-      qrbox: (viewW: number, viewH: number) => ({
-        width: Math.max(220, Math.floor(viewW * 0.85)),
-        height: Math.max(120, Math.floor(viewH * 0.5)),
-      }),
-      videoConstraints: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
-      disableFlip: false,
-    };
-
-    const startCamera = async () => {
+    const start = async () => {
       try {
-        await scanner.start({ facingMode: "environment" }, scanConfig, onSuccess, () => {});
-        if (active) setStatus("scanning");
-      } catch {
-        try {
-          const cams = await Html5Qrcode.getCameras();
-          if (!cams.length) throw new Error("No camera found on device");
-          await scanner.start(cams[cams.length - 1].id, scanConfig, onSuccess, () => {});
-          if (active) setStatus("scanning");
-        } catch (err) {
-          if (!active) return;
-          setStatus("error");
-          const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-          setError(
-            msg.includes("NotAllowed") || msg.includes("Permission")
-              ? `Camera permission denied (${msg}). Site settings mein Camera Allow karke Retry dabaye.`
-              : `Camera start failed (${msg}). Retry dabaye ya neeche manual code dalein.`
-          );
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+        // Enable continuous autofocus if supported by the phone camera
+        const track = stream.getVideoTracks()[0];
+        if (track?.applyConstraints) {
+          track.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] }).catch(() => {});
         }
+
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+        if (cancelled) return;
+        setStatus("scanning");
+
+        if (window.BarcodeDetector) {
+          const detector = new window.BarcodeDetector({
+            formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "qr_code"],
+          });
+          timer = setInterval(async () => {
+            if (doneRef.current || cancelled || video.readyState < 2) return;
+            try {
+              const found = await detector.detect(video);
+              if (found.length && found[0].rawValue) finish(found[0].rawValue);
+            } catch {}
+          }, 120);
+        } else {
+          const hints = new Map<DecodeHintType, unknown>([
+            [DecodeHintType.TRY_HARDER, true],
+            [DecodeHintType.POSSIBLE_FORMATS, [
+              BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+              BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+            ]],
+          ]);
+          const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 120 });
+          zxingControls = await reader.decodeFromStream(stream, video, (res) => {
+            if (res) finish(res.getText());
+          });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setStatus("error");
+        const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        setError(
+          msg.includes("NotAllowed") || msg.includes("Permission")
+            ? `Camera permission denied (${msg}). Site settings mein Camera Allow karke Retry dabaye.`
+            : `Camera start failed (${msg}). Retry dabaye ya neeche manual code dalein.`
+        );
       }
     };
 
-    startCamera();
+    start();
 
     return () => {
-      active = false;
-      if (scanner.isScanning) {
-        scanner.stop().then(() => scanner.clear()).catch(() => {});
-      } else {
-        try { scanner.clear(); } catch {}
-      }
+      cancelled = true;
+      if (timer) clearInterval(timer);
+      if (zxingControls) try { zxingControls.stop(); } catch {}
+      if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-  }, [readerId, attempt]);
-
-  function retryCamera() {
-    setAttempt((a) => a + 1);
-  }
+  }, [attempt]);
 
   function submitManual(e: React.FormEvent) {
     e.preventDefault();
@@ -119,19 +137,22 @@ export default function BarcodeScannerModal({ onDetected, onClose, title = "Scan
           <h2 className="flex items-center gap-2 font-bold"><Camera size={18} className="text-ok" /> {title}</h2>
           <button type="button" className="btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
-        <div className="relative min-h-[260px] w-full overflow-hidden rounded border border-line bg-black">
-          <div id={readerId} className="w-full" />
+        <div className="relative h-64 w-full overflow-hidden rounded border border-line bg-black">
+          <video ref={videoRef} className="h-full w-full object-cover" playsInline muted />
+          {status === "scanning" && (
+            <div className="pointer-events-none absolute inset-x-6 top-1/2 h-0.5 -translate-y-1/2 bg-ok/70 shadow-[0_0_8px_#22c55e]" />
+          )}
           {status === "starting" && (
             <div className="absolute inset-0 grid place-items-center text-xs text-muted">Starting camera...</div>
           )}
         </div>
         {status === "scanning" && (
-          <p className="text-center text-xs text-ok">Point camera at Barcode or QR — auto-detects immediately</p>
+          <p className="text-center text-xs text-ok">Align barcode or QR with the green line — scans automatically</p>
         )}
         {error && (
           <div role="alert" className="space-y-2 rounded border border-warn/50 bg-field p-2.5 text-xs text-warn">
             <p>{error}</p>
-            <button type="button" className="btn w-full border-warn text-warn" onClick={retryCamera}>
+            <button type="button" className="btn w-full border-warn text-warn" onClick={() => setAttempt((a) => a + 1)}>
               <RotateCcw size={14} /> Retry Camera
             </button>
           </div>
