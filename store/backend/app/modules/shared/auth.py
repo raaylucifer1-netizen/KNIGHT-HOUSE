@@ -28,27 +28,55 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
 
     if not auth_res.user:
         raise HTTPException(400, "Could not create user account")
+    # Supabase returns an empty identities list when the email is already registered & confirmed
+    if getattr(auth_res.user, "identities", None) == []:
+        raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
     uid = str(auth_res.user.id)
 
-    await db.table("profiles").upsert({
-        "id": uid,
-        "full_name": body.full_name,
-        "role": "owner",
-        "warehouse_id": None,
-        "owner_id": uid,
-    }).execute()
+    try:
+        await db.table("profiles").upsert({
+            "id": uid,
+            "full_name": body.full_name,
+            "role": "owner",
+            "warehouse_id": None,
+            "owner_id": uid,
+        }).execute()
+    except APIError as e:
+        if e.code == "23503":
+            raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
+        raise HTTPException(400, f"Profile setup failed: {e.message}")
 
     try:
-        await db.table("warehouses").insert({
+        wh = (await db.table("warehouses").insert({
             "name": body.business_name,
             "location": body.location,
             "location_type": "warehouse",
             "owner_id": uid,
-        }).execute()
+        }).execute()).data[0]
     except APIError as e:
         if e.code == "23505":
             raise HTTPException(409, "Business/Warehouse name already exists")
-        raise
+        raise HTTPException(400, f"Workspace creation failed: {e.message}")
+
+    # Provision starter shelf & categories for the new owner's ecosystem (best-effort)
+    try:
+        await db.table("warehouse_shelves").insert({
+            "owner_id": uid,
+            "warehouse_id": wh["id"],
+            "shelf_code": "A-01-R1",
+            "zone": "Zone A",
+            "rack": "Rack 1",
+            "description": "Default Starter Shelf",
+        }).execute()
+    except APIError:
+        pass
+    try:
+        await db.table("categories").insert([
+            {"owner_id": uid, "name": "General"},
+            {"owner_id": uid, "name": "Packaged Foods"},
+        ]).execute()
+    except APIError:
+        pass
 
     return {
         "message": "Account created! Please check your email inbox to verify your email before signing in.",
