@@ -20,6 +20,12 @@ interface MyStatus {
   config: { monthly_salary: number; working_days_per_month: number; willing_to_swap?: boolean; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
   recent_logs: { id: string; work_date: string; check_in_at: string | null; check_out_at: string | null; status: string; shifts?: { name: string } | null }[];
   salary_slips: { id: string; month_key: string; present_days: number; base_salary: number; bonus: number; deductions: number; net_payable: number; status: string }[];
+  assigned_swaps?: {
+    id: string; work_date: string;
+    requester?: { full_name: string; employee_code?: string | null };
+    from_shift?: { name: string; start_time: string; end_time: string } | null;
+    to_shift?: { name: string; start_time: string; end_time: string } | null;
+  }[];
 }
 interface DailyRow {
   user_id: string; employee_code?: string | null; full_name: string; role: string; warehouse_id: string | null; warehouse_name: string;
@@ -51,7 +57,6 @@ const STATUS_CLS: Record<string, string> = {
 
 function HrmsDesk() {
   const { profile, warehouses } = useSession();
-  const isSupervisorPlus = profile.role === "supervisor" || profile.role === "manager" || profile.role === "owner";
   const isManager = profile.role === "manager" || profile.role === "owner";
   const isOwner = profile.role === "owner";
 
@@ -209,7 +214,7 @@ function HrmsDesk() {
         <button className={`btn ${tab === "my" ? "border-ink" : "text-muted"}`} onClick={() => setTab("my")}><CalendarCheck size={15} /> My Attendance &amp; Shift</button>
         {isManager && <button className={`btn ${tab === "daily" ? "border-ink" : "text-muted"}`} onClick={() => setTab("daily")}>Daily Attendance Sheet</button>}
         {isManager && <button className={`btn ${tab === "shifts" ? "border-ink" : "text-muted"}`} onClick={() => setTab("shifts")}><Clock size={15} /> Shifts</button>}
-        {isSupervisorPlus && (
+        {isManager && (
           <button className={`btn ${tab === "requests" ? "border-ink" : "text-muted"}`} onClick={() => setTab("requests")}>
             <ArrowRightLeft size={15} /> Shift Requests {pendingReqs > 0 && <span className="num rounded bg-warn/20 px-1.5 text-xs text-warn">{pendingReqs}</span>}
           </button>
@@ -241,6 +246,28 @@ function HrmsDesk() {
               Willing to cover swapped shifts (Auto-Swap)
             </label>
           </div>
+
+          {my.assigned_swaps && my.assigned_swaps.length > 0 && (
+            <section className="panel border-ok/40 p-4 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-ok">Shifts Assigned to You (Swap / Cover)</div>
+              <ul className="divide-y divide-line text-xs">
+                {my.assigned_swaps.map((sw) => {
+                  const sh = sw.from_shift ?? sw.to_shift;
+                  return (
+                    <li key={sw.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="num font-semibold">{sw.work_date}</span>
+                      <span className="font-semibold text-ok">
+                        {sh ? `${sh.name} (${sh.start_time.slice(0, 5)} – ${sh.end_time.slice(0, 5)})` : "Assigned Shift"}
+                      </span>
+                      <span className="text-muted">
+                        Covering for: {sw.requester?.employee_code ?? ""} {sw.requester?.full_name ?? "Colleague"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           <form onSubmit={submitShiftReq} className="panel grid gap-3 p-4 sm:grid-cols-4">
             <div className="sm:col-span-4 text-xs font-bold uppercase tracking-wider text-muted">Request Shift Change / Swap (Morning / Afternoon / Evening / Night)</div>
@@ -403,7 +430,7 @@ function HrmsDesk() {
         </div>
       )}
 
-      {tab === "requests" && isSupervisorPlus && (
+      {tab === "requests" && isManager && (
         <section className="panel overflow-x-auto p-4">
           <div className="mb-3 text-xs font-bold uppercase tracking-wider text-muted">Shift Change &amp; Swap Requests</div>
           <table className="w-full">

@@ -44,6 +44,13 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
              .select("*")
              .eq("user_id", str(user.id))
              .order("month_key", desc=True).limit(6).execute()).data
+    assigned_swaps = (await db.table("shift_requests")
+                      .select("id,work_date,status,requester:profiles!shift_requests_user_id_fkey(full_name,employee_code),"
+                              "from_shift:shifts!shift_requests_from_shift_id_fkey(name,start_time,end_time),"
+                              "to_shift:shifts!shift_requests_to_shift_id_fkey(name,start_time,end_time)")
+                      .eq("replacement_user_id", str(user.id))
+                      .eq("status", "APPROVED")
+                      .order("work_date", desc=True).limit(10).execute()).data
     return {
         "today": today,
         "employee_code": user.employee_code,
@@ -51,6 +58,7 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
         "config": cfg_res.data[0] if cfg_res.data else None,
         "recent_logs": logs,
         "salary_slips": slips,
+        "assigned_swaps": assigned_swaps,
     }
 
 
@@ -218,10 +226,8 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
                  "to_shift:shifts!shift_requests_to_shift_id_fkey(name,start_time,end_time)")
          .order("created_at", desc=True).limit(50))
     oid = owner_scope_id(user)
-    if user.role not in ("supervisor", "manager", "owner"):
+    if user.role not in ("manager", "owner"):
         q = q.eq("user_id", str(user.id))
-    elif user.role != "owner" and user.warehouse_id:
-        q = q.eq("warehouse_id", str(user.warehouse_id))
     else:
         wh_rows = (await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data
         wh_ids = [w["id"] for w in wh_rows]
@@ -231,7 +237,7 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
     reqs = (await q.execute()).data
 
     candidates: list[dict] = []
-    if user.role in ("supervisor", "manager", "owner"):
+    if user.role in ("manager", "owner"):
         pq = db.table("profiles").select("id,full_name,role,employee_code,warehouse_id").eq("owner_id", oid).order("full_name")
         if user.role != "owner" and user.warehouse_id:
             pq = pq.eq("warehouse_id", str(user.warehouse_id))
@@ -262,7 +268,7 @@ async def create_shift_request(body: ShiftRequestCreate, user: CurrentUser = Dep
 
 @router.post("/shift-requests/{req_id}/resolve")
 async def resolve_shift_request(req_id: UUID, body: ShiftRequestResolve,
-                                user: CurrentUser = Depends(supervisors_plus),
+                                user: CurrentUser = Depends(managers),
                                 db: AsyncClient = Depends(get_db)):
     res = await db.table("shift_requests").select("*").eq("id", str(req_id)).limit(1).execute()
     if not res.data:
@@ -301,15 +307,16 @@ async def resolve_shift_request(req_id: UUID, body: ShiftRequestResolve,
         "marked_by": str(user.id),
     }, on_conflict="user_id,work_date").execute()
 
-    # If replacement found/chosen, swap them onto requester's original shift
-    if rep_id and req.get("from_shift_id"):
+    # If replacement found/chosen, assign them the covered shift (from_shift_id or to_shift_id)
+    cover_shift_id = req.get("from_shift_id") or req.get("to_shift_id")
+    if rep_id and cover_shift_id:
         await db.table("attendance_logs").upsert({
             "user_id": rep_id,
             "warehouse_id": req.get("warehouse_id"),
-            "shift_id": req["from_shift_id"],
+            "shift_id": cover_shift_id,
             "work_date": req["work_date"],
             "status": "PRESENT",
-            "notes": f"Auto-swapped shift cover",
+            "notes": "Auto-assigned shift cover",
             "marked_by": str(user.id),
         }, on_conflict="user_id,work_date").execute()
 
