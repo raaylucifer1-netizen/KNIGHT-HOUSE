@@ -84,6 +84,56 @@ async def get_current_user(
     return CurrentUser(**res.data[0])
 
 
+ROLE_PERMISSIONS: dict[str, list[str]] = {
+    "owner": [
+        "stores.view_all", "stores.create", "stores.edit", "stores.config", "stores.logo",
+        "business_categories.manage", "staff.manage", "roles.view", "audit.view",
+        "pos.bill", "pos.return", "pos.price_override", "inventory.view", "inventory.write",
+        "reports.view", "hrms.self", "hrms.manage",
+    ],
+    "admin": [
+        "stores.view_all", "stores.create", "stores.edit", "stores.config", "stores.logo",
+        "business_categories.manage", "staff.manage", "roles.view", "audit.view",
+        "pos.bill", "pos.return", "pos.price_override", "inventory.view", "inventory.write",
+        "reports.view", "hrms.self", "hrms.manage",
+    ],
+    "manager": [
+        "stores.view_own", "stores.edit", "stores.config", "stores.logo",
+        "roles.view", "audit.view", "pos.bill", "pos.return", "pos.price_override",
+        "inventory.view", "inventory.write", "reports.view", "hrms.self", "hrms.manage",
+    ],
+    "cashier": [
+        "stores.view_own", "pos.bill", "pos.return", "inventory.view", "hrms.self",
+    ],
+    "inventory_staff": [
+        "stores.view_own", "inventory.view", "inventory.write", "hrms.self",
+    ],
+    "supervisor": [
+        "stores.view_own", "pos.bill", "inventory.view", "inventory.write", "hrms.self",
+    ],
+    "gate": [
+        "stores.view_own", "inventory.view", "inventory.write", "hrms.self",
+    ],
+}
+
+
+def is_org_admin(user: CurrentUser) -> bool:
+    return user.role in ("owner", "admin")
+
+
+def has_permission(user: CurrentUser, permission: str) -> bool:
+    return permission in ROLE_PERMISSIONS.get(user.role, [])
+
+
+def require_permission(permission: str):
+    async def dependency(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not has_permission(user, permission):
+            raise HTTPException(403, f"Missing permission: {permission}")
+        return user
+
+    return dependency
+
+
 def require_roles(roles: list[str]):
     async def dependency(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
         if user.role not in roles:
@@ -94,8 +144,8 @@ def require_roles(roles: list[str]):
 
 
 def scoped_warehouse(user: CurrentUser, requested: UUID | None) -> UUID | None:
-    """Owners may query any or all warehouses; everyone else is pinned to their own."""
-    if user.role == "owner":
+    """Owners & admins may query any or all org stores; everyone else is pinned to their own."""
+    if is_org_admin(user):
         return requested
     if requested and requested != user.warehouse_id:
         raise HTTPException(403, "Warehouse not assigned to you")

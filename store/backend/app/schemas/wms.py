@@ -167,23 +167,107 @@ class SaleCancelInput(Strict):
     reason: str = Field(min_length=1, max_length=500)
 
 
+StoreRole = Literal["owner", "admin", "manager", "cashier", "inventory_staff", "supervisor", "gate"]
+DynamicFieldType = Literal["text", "number", "date", "select", "boolean"]
+StoreStatus = Literal["ACTIVE", "INACTIVE", "SETUP"]
+
+
 class StaffCreate(Strict):
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=1, max_length=120)
-    role: Literal["gate", "supervisor", "manager", "owner", "cashier"]
+    role: StoreRole
     warehouse_id: UUID | None = None
 
     @model_validator(mode="after")
     def require_warehouse(self):
-        if self.role != "owner" and not self.warehouse_id:
-            raise ValueError("warehouse_id is required for non-owner roles")
+        if self.role not in ("owner", "admin") and not self.warehouse_id:
+            raise ValueError("warehouse_id is required for store-scoped roles")
         return self
 
 
 class StaffUpdate(Strict):
-    role: Literal["gate", "supervisor", "manager", "owner", "cashier"] | None = None
+    role: StoreRole | None = None
     warehouse_id: UUID | None = None
+
+
+class DynamicFieldDef(Strict):
+    key: str = Field(min_length=1, max_length=60, pattern=r"^[a-z][a-z0-9_]*$")
+    label: str = Field(min_length=1, max_length=80)
+    type: DynamicFieldType = "text"
+    required: bool = False
+    enabled: bool = True
+    options: list[str] = Field(default_factory=list)
+
+
+class BusinessCategoryCreate(Strict):
+    name: str = Field(min_length=2, max_length=80)
+    description: str | None = Field(None, max_length=240)
+    default_fields: list[DynamicFieldDef] = Field(default_factory=list)
+    default_preferences: dict = Field(default_factory=dict)
+
+
+class BusinessCategoryUpdate(Strict):
+    name: str | None = Field(None, min_length=2, max_length=80)
+    description: str | None = Field(None, max_length=240)
+    default_fields: list[DynamicFieldDef] | None = None
+    default_preferences: dict | None = None
+    is_active: bool | None = None
+
+
+class StoreRegisterInput(Strict):
+    business_name: str = Field(min_length=2, max_length=120)
+    owner_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=6, max_length=128)
+    phone: str = Field(min_length=7, max_length=20)
+    business_category_id: UUID
+    store_address: str = Field(min_length=5, max_length=300)
+    gstin: str | None = Field(None, max_length=20)
+    logo_data_url: str | None = None
+
+
+class StoreCreateInput(Strict):
+    name: str = Field(min_length=2, max_length=120)
+    location: str = Field(min_length=4, max_length=300)
+    business_category_id: UUID
+    phone: str | None = Field(None, max_length=20)
+    email: str | None = Field(None, max_length=200)
+    gstin: str | None = Field(None, max_length=20)
+    status: StoreStatus = "SETUP"
+
+
+class StoreUpdateInput(Strict):
+    name: str | None = Field(None, min_length=2, max_length=120)
+    location: str | None = Field(None, min_length=4, max_length=300)
+    business_category_id: UUID | None = None
+    phone: str | None = Field(None, max_length=20)
+    email: str | None = Field(None, max_length=200)
+    gstin: str | None = Field(None, max_length=20)
+    status: StoreStatus | None = None
+    currency_code: str | None = Field(None, min_length=3, max_length=6)
+    currency_symbol: str | None = Field(None, min_length=1, max_length=4)
+    tax_enabled: bool | None = None
+    tax_inclusive: bool | None = None
+    default_gst_rate: Decimal | None = Field(None, ge=0, le=100, max_digits=5, decimal_places=2)
+    gst_number: str | None = Field(None, max_length=20)
+    invoice_prefix: str | None = Field(None, min_length=1, max_length=10, pattern=r"^[A-Za-z0-9-]+$")
+    invoice_footer: str | None = Field(None, max_length=300)
+    show_gst_on_receipt: bool | None = None
+    show_logo_on_receipt: bool | None = None
+    auto_print_receipt: bool | None = None
+    preferences: dict | None = None
+
+
+class StoreConfigUpdateInput(Strict):
+    business_category_id: UUID | None = None
+    business_fields: list[DynamicFieldDef]
+    preferences: dict | None = None
+    apply_category_template: bool = False
+
+
+class StoreLogoInput(Strict):
+    logo_data_url: str | None = Field(None, max_length=750_000)
 
 
 class OwnerSignup(Strict):
@@ -195,8 +279,8 @@ class OwnerSignup(Strict):
 
 
 class InviteCreate(Strict):
-    role: Literal["gate", "supervisor", "manager", "cashier"]
-    warehouse_id: UUID
+    role: Literal["gate", "supervisor", "manager", "cashier", "admin", "inventory_staff"]
+    warehouse_id: UUID | None = None
 
 
 class InviteAccept(Strict):
