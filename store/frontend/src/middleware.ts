@@ -3,11 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ROLE_HOME, type Role } from "@/types/wms";
 
 const ACCESS: Record<string, Role[]> = {
-  "/owner": ["owner"],
-  "/manager": ["manager", "owner"],
-  "/supervisor": ["supervisor", "manager", "owner"],
-  "/pos": ["cashier", "supervisor", "manager", "owner"],
-  "/hrms": ["cashier", "supervisor", "manager", "owner"],
+  "/owner": ["owner", "admin"],
+  "/manager": ["manager", "admin", "owner"],
+  "/supervisor": ["supervisor", "inventory_staff", "manager", "admin", "owner"],
+  "/pos": ["cashier", "supervisor", "manager", "admin", "owner"],
+  "/hrms": ["cashier", "inventory_staff", "supervisor", "manager", "admin", "owner"],
 };
 
 export async function middleware(req: NextRequest) {

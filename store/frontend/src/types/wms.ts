@@ -1,4 +1,4 @@
-export type Role = "gate" | "supervisor" | "manager" | "owner" | "cashier";
+export type Role = "gate" | "supervisor" | "manager" | "owner" | "cashier" | "admin" | "inventory_staff";
 export type TxnType = "IN" | "OUT" | "DAMAGE" | "ADJUSTMENT" | "TRANSFER_OUT" | "TRANSFER_IN" | "SALE" | "RETURN";
 export type LocationType = "warehouse" | "store";
 export type PaymentMode = "CASH" | "UPI" | "CARD" | "SPLIT";
@@ -6,9 +6,19 @@ export type SinglePaymentMode = "CASH" | "UPI" | "CARD";
 export type RefundMode = "CASH" | "UPI" | "CARD" | "EXCHANGE";
 export type SaleStatus = "COMPLETED" | "PARTIAL_RETURN" | "RETURNED" | "CANCELLED";
 export type TransferStatus = "DISPATCHED" | "PARTIAL" | "RECEIVED" | "CANCELLED" | "REJECTED";
+export type StoreStatus = "ACTIVE" | "INACTIVE" | "SETUP";
+export type DynamicFieldType = "text" | "number" | "date" | "select" | "boolean";
 export type Unit = "kg" | "box" | "piece" | "litre";
 
-export const ROLE_HOME: Record<Role, string> = { gate: "/gate", supervisor: "/supervisor", manager: "/manager", owner: "/owner", cashier: "/pos" };
+export const ROLE_HOME: Record<Role, string> = {
+  gate: "/gate",
+  supervisor: "/supervisor",
+  manager: "/manager",
+  owner: "/owner",
+  admin: "/owner",
+  cashier: "/pos",
+  inventory_staff: "/supervisor",
+};
 
 export interface Profile { id: string; full_name: string; role: Role; warehouse_id: string | null }
 export interface Warehouse { id: string; name: string; location: string; location_type?: LocationType }
@@ -120,4 +130,98 @@ export interface DeadStockRow {
 export interface TxnInput {
   client_txn_id: string; warehouse_id: string; material_id: string; txn_type: TxnType; quantity: number;
   party_name?: string; vehicle_no?: string; challan_no?: string; remarks?: string;
+}
+
+export interface DynamicFieldDef {
+  key: string;
+  label: string;
+  type: DynamicFieldType;
+  required: boolean;
+  enabled: boolean;
+  options: string[];
+}
+
+export interface BusinessCategory {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  default_fields: DynamicFieldDef[];
+  default_preferences: Record<string, boolean | string | number>;
+  is_system: boolean;
+  is_active: boolean;
+}
+
+export interface StoreSettings {
+  warehouse_id: string;
+  owner_id?: string | null;
+  organization_id?: string | null;
+  currency_code: string;
+  currency_symbol: string;
+  tax_enabled: boolean;
+  tax_inclusive: boolean;
+  default_gst_rate: number;
+  gst_number?: string | null;
+  invoice_prefix: string;
+  invoice_footer: string;
+  show_gst_on_receipt: boolean;
+  show_logo_on_receipt: boolean;
+  auto_print_receipt: boolean;
+  business_fields: DynamicFieldDef[];
+  preferences: Record<string, boolean | string | number>;
+  config_completed: boolean;
+  updated_at?: string;
+}
+
+export interface StoreAuditLog {
+  id: string;
+  warehouse_id?: string | null;
+  actor_name?: string | null;
+  action: string;
+  entity_type: string;
+  entity_id?: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface StoreSummary {
+  id: string;
+  store_code?: string | null;
+  name: string;
+  location: string;
+  location_type?: LocationType;
+  phone?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  logo_url?: string | null;
+  status: StoreStatus;
+  is_primary?: boolean;
+  business_category_id?: string | null;
+  business_category?: BusinessCategory | null;
+  settings?: StoreSettings | null;
+  total_products: number;
+  stocked_products: number;
+  low_stock_count: number;
+  staff_count: number;
+  config_completion_pct: number;
+  config_status: "READY" | "PARTIAL" | "SETUP_REQUIRED";
+  missing_config_items: string[];
+  recent_audit_logs?: StoreAuditLog[];
+}
+
+export interface StoreStaffMember {
+  id: string;
+  full_name: string;
+  email: string | null;
+  employee_code?: string | null;
+  role: Role;
+  warehouse_id: string | null;
+  last_sign_in_at?: string | null;
+  warehouses?: { name: string; store_code?: string | null; location_type?: LocationType } | null;
+}
+
+export interface RoleMatrixResponse {
+  current_role: Role;
+  current_permissions: string[];
+  roles: { role: Role; label: string; scope: string; permissions: string[] }[];
 }

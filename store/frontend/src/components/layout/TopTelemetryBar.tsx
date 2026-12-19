@@ -25,7 +25,8 @@ export default function TopTelemetryBar({ title }: { title: string }) {
     window.location.assign("/login");
   }
 
-  const site = profile.role === "owner" ? "ALL STORES" : warehouses[0]?.name;
+  const isAdmin = profile.role === "owner" || profile.role === "admin";
+  const site = isAdmin ? "ALL STORES" : warehouses[0]?.name;
   const linkCls = (href: string) =>
     `rounded-md px-2 py-1 text-xs font-medium transition-colors ${pathname === href ? "bg-field text-ink" : "text-muted hover:text-ink"}`;
 
@@ -38,11 +39,11 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         <span className="text-sm font-medium text-muted">{title}</span>
       </div>
       <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted sm:inline">{site}</span>
-      <nav className="ml-auto flex items-center gap-1.5 sm:gap-2">
-        {profile.role === "owner" && <Link href="/owner" className={linkCls("/owner")}>Owner</Link>}
-        {(profile.role === "manager" || profile.role === "owner") && <Link href="/manager" className={linkCls("/manager")}>Manager</Link>}
-        {(profile.role === "supervisor" || profile.role === "manager" || profile.role === "owner") && <Link href="/supervisor" className={linkCls("/supervisor")}>Supervisor</Link>}
-        <Link href="/pos" className={linkCls("/pos")}>POS</Link>
+      <nav className="ml-auto flex items-center gap-1.5 overflow-x-auto sm:gap-2">
+        {isAdmin && <Link href="/owner" className={linkCls("/owner")}>Dashboard</Link>}
+        {(profile.role === "manager" || isAdmin) && <Link href="/manager" className={linkCls("/manager")}>Manager</Link>}
+        {(profile.role === "supervisor" || profile.role === "inventory_staff" || profile.role === "manager" || isAdmin) && <Link href="/supervisor" className={linkCls("/supervisor")}>Inventory</Link>}
+        {profile.role !== "inventory_staff" && <Link href="/pos" className={linkCls("/pos")}>POS</Link>}
         <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>
         <span className="hidden text-xs text-muted lg:inline">· {profile.full_name}</span>
