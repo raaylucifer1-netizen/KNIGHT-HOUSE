@@ -1,4 +1,4 @@
-﻿import re
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
