@@ -22,15 +22,20 @@ async def me(user: CurrentUser = Depends(get_current_user)):
 async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
     email = validate_real_email(body.email)
     try:
-        auth_res = await db.auth.sign_up({"email": email, "password": body.password})
+        auth_res = await db.auth.admin.create_user({
+            "email": email,
+            "password": body.password,
+            "email_confirm": True,
+            "user_metadata": {"full_name": body.full_name},
+        })
     except Exception as e:
-        raise HTTPException(400, f"Signup failed: {e}")
+        msg = str(e)
+        if "already" in msg.lower() or "registered" in msg.lower() or "exists" in msg.lower():
+            raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
+        raise HTTPException(400, f"Signup failed: {msg}")
 
     if not auth_res.user:
         raise HTTPException(400, "Could not create user account")
-    # Supabase returns an empty identities list when the email is already registered & confirmed
-    if getattr(auth_res.user, "identities", None) == []:
-        raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
     uid = str(auth_res.user.id)
 
     try:
@@ -79,9 +84,9 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
         pass
 
     return {
-        "message": "Account created! Please check your email inbox to verify your email before signing in.",
+        "message": "Account created! You can now sign in with your email and password.",
         "email": email,
-        "email_verified": bool(auth_res.user.email_confirmed_at),
+        "email_verified": True,
     }
 
 
