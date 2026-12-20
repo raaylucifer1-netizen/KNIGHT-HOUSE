@@ -13,7 +13,7 @@ from supabase import AsyncClient
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
-from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, PutawayInput, ShelfCreate
+from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, OutPickInput, PutawayInput, ShelfCreate
 
 router = APIRouter(prefix="/api/inward", tags=["inward"])
 managers = require_roles(["manager", "owner"])
@@ -150,8 +150,20 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
                .select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)")
                .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
         box = (await db.table("stock_boxes")
-               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id,warehouse_shelves(shelf_code,zone,rack)")
                .eq("serial_no", sn).limit(1).execute()).data
+        if body.expected_type == "OUT" and body.stage == "gate":
+            if not box:
+                raise HTTPException(403, "Rejected: Material has not been picked/scanned from a warehouse shelf yet.")
+            st = box[0]["status"]
+            if st == "OUT_PENDING_INSPECTION":
+                raise HTTPException(403, "Rejected: Waiting for Supervisor inspection approval before Gate OUT.")
+            if st == "REJECTED":
+                raise HTTPException(403, "Rejected by Supervisor — cannot leave warehouse.")
+            if st == "OUT_DISPATCHED":
+                raise HTTPException(409, "Already dispatched from Gate.")
+            if st != "OUT_APPROVED":
+                raise HTTPException(403, f"Rejected: Box status is {st}, not approved for Gate OUT.")
         if lbl:
             l = lbl[0]
             m = l["materials"]
@@ -177,8 +189,20 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
             )
         m = l["materials"]
         box = (await db.table("stock_boxes")
-               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
+               .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id,warehouse_shelves(shelf_code,zone,rack)")
                .eq("serial_no", code).limit(1).execute()).data
+        if body.expected_type == "OUT" and body.stage == "gate":
+            if not box:
+                raise HTTPException(403, "Rejected: Material has not been picked/scanned from a warehouse shelf yet.")
+            st = box[0]["status"]
+            if st == "OUT_PENDING_INSPECTION":
+                raise HTTPException(403, "Rejected: Waiting for Supervisor inspection approval before Gate OUT.")
+            if st == "REJECTED":
+                raise HTTPException(403, "Rejected by Supervisor — cannot leave warehouse.")
+            if st == "OUT_DISPATCHED":
+                raise HTTPException(409, "Already dispatched from Gate.")
+            if st != "OUT_APPROVED":
+                raise HTTPException(403, f"Rejected: Box status is {st}, not approved for Gate OUT.")
         return {
             "kind": "box",
             "encrypted": False,
@@ -218,48 +242,134 @@ async def create_shelf(body: ShelfCreate, user: CurrentUser = Depends(get_curren
         raise
 
 
+@router.get("/shelf-locations")
+async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | None = None,
+                                       user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    """Prior shelf history for a SKU/HSN so Level 1 knows which shelf to pick from."""
+    wh = scoped_warehouse(user, warehouse_id)
+    wh_ids = [str(wh)] if wh else await owner_warehouse_ids(db, user)
+    if not wh_ids:
+        return []
+    rows = (await db.table("stock_boxes")
+            .select("shelf_id,quantity,warehouse_shelves(id,shelf_code,zone,rack),warehouses(name)")
+            .eq("material_id", str(material_id))
+            .in_("warehouse_id", wh_ids)
+            .eq("status", "SHELVED")
+            .order("putaway_at", desc=True).limit(100).execute()).data
+    grouped: dict[str, dict] = {}
+    for r in rows:
+        sh = r.get("warehouse_shelves")
+        if not sh:
+            continue
+        sid = sh["id"]
+        if sid not in grouped:
+            grouped[sid] = {
+                "shelf_id": sid,
+                "shelf_code": sh["shelf_code"],
+                "zone": sh.get("zone"),
+                "rack": sh.get("rack"),
+                "warehouse_name": r["warehouses"]["name"] if r.get("warehouses") else "",
+                "shelved_qty": 0.0,
+            }
+        grouped[sid]["shelved_qty"] += float(r.get("quantity") or 0)
+    return list(grouped.values())
+
+
+@router.post("/out-pick", status_code=201)
+async def out_pick(body: OutPickInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    """Stage 1 of Stock OUT: Level 1 worker picks from shelf (scans KNTOUT1 box + LOC shelf) -> sends to Supervisor."""
+    scoped_warehouse(user, body.warehouse_id)
+    oid = owner_scope_id(user)
+    sn = body.serial_no.strip()
+    lbl = (await db.table("serialized_labels").select("encrypted_token,label_type")
+           .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
+    if lbl:
+        ltype = lbl[0].get("label_type") or _token_label_type(lbl[0].get("encrypted_token"))
+        if ltype != "OUT":
+            raise HTTPException(403, f"Stock {ltype} label cannot be used for Stock OUT shelf pick.")
+
+    sc = body.shelf_code.strip()
+    if sc.upper().startswith("LOC:"):
+        sc = sc[4:].strip()
+    sc = sc.upper()
+    s_res = (await db.table("warehouse_shelves").select("id,shelf_code")
+             .eq("warehouse_id", str(body.warehouse_id)).eq("shelf_code", sc).limit(1).execute()).data
+    if not s_res:
+        raise HTTPException(404, f"Shelf '{sc}' not found in this warehouse")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    row = {
+        "serial_no": sn,
+        "owner_id": oid,
+        "warehouse_id": str(body.warehouse_id),
+        "material_id": str(body.material_id),
+        "quantity": float(body.quantity),
+        "damaged_qty": 0,
+        "gate_action": "OUT",
+        "status": "OUT_PENDING_INSPECTION",
+        "shelf_id": s_res[0]["id"],
+        "gate_remarks": body.remarks or f"Picked from shelf {sc}",
+        "gate_by": str(user.id),
+        "picked_by": str(user.id),
+        "picked_at": now_iso,
+    }
+    try:
+        return (await db.table("stock_boxes").insert(row).execute()).data[0]
+    except APIError as e:
+        if e.code == "23505":
+            raise HTTPException(409, f"Serial '{sn}' already picked or recorded")
+        if "picked_by" in str(e) or "picked_at" in str(e):
+            fallback = {k: v for k, v in row.items() if k not in ("picked_by", "picked_at")}
+            return (await db.table("stock_boxes").insert(fallback).execute()).data[0]
+        raise
+
+
 @router.post("/gate-entry", status_code=201)
 async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     scoped_warehouse(user, body.warehouse_id)
     oid = owner_scope_id(user)
+    sn = body.serial_no.strip()
     if body.gate_action in ("IN", "OUT"):
         lbl = (await db.table("serialized_labels").select("encrypted_token,label_type")
-               .eq("owner_id", oid).eq("serial_no", body.serial_no.strip()).limit(1).execute()).data
+               .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
         if lbl:
             ltype = lbl[0].get("label_type") or _token_label_type(lbl[0].get("encrypted_token"))
             if ltype != body.gate_action:
                 raise HTTPException(403, f"Stock {ltype} label cannot be submitted as Stock {body.gate_action}.")
 
     if body.gate_action == "OUT":
-        # Material leaving the warehouse is already inspected inside — post OUT directly, no Supervisor inspection
+        existing = (await db.table("stock_boxes").select("*").eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
+        if not existing:
+            raise HTTPException(403, "Rejected: Material must be picked from a shelf and approved by Supervisor before Gate OUT.")
+        box = existing[0]
+        if box["status"] == "OUT_PENDING_INSPECTION":
+            raise HTTPException(403, "Rejected: Waiting for Supervisor inspection approval before Gate OUT.")
+        if box["status"] == "REJECTED":
+            raise HTTPException(403, "Rejected by Supervisor — cannot leave warehouse.")
+        if box["status"] == "OUT_DISPATCHED":
+            raise HTTPException(409, "Already dispatched from Gate.")
+        if box["status"] != "OUT_APPROVED":
+            raise HTTPException(403, f"Rejected: Box status is {box['status']}, not approved for Gate OUT.")
+
         await db.table("stock_ledger").insert({
             "warehouse_id": str(body.warehouse_id),
             "material_id": str(body.material_id),
             "txn_type": "OUT",
             "quantity": float(body.quantity),
-            "challan_no": body.serial_no.strip(),
-            "remarks": body.remarks or f"Gate Stock OUT ({body.serial_no.strip()})",
+            "challan_no": sn,
+            "remarks": body.remarks or f"Gate Stock OUT ({sn})",
             "created_by": str(user.id),
         }).execute()
-        row = {
-            "serial_no": body.serial_no.strip(),
-            "owner_id": oid,
-            "warehouse_id": str(body.warehouse_id),
-            "material_id": str(body.material_id),
-            "quantity": float(body.quantity),
-            "damaged_qty": float(body.damaged_qty),
-            "gate_action": "OUT",
-            "status": "INSPECTED_APPROVED",
-            "gate_remarks": body.remarks,
+        return (await db.table("stock_boxes").update({
+            "status": "OUT_DISPATCHED",
             "gate_by": str(user.id),
-            "inspected_by": str(user.id),
-            "inspected_at": datetime.now(timezone.utc).isoformat(),
-            "inspection_remarks": "Stock OUT dispatched (pre-inspected)",
-        }
+            "gate_at": datetime.now(timezone.utc).isoformat(),
+            "gate_remarks": body.remarks or box.get("gate_remarks"),
+        }).eq("id", box["id"]).execute()).data[0]
     else:
         status = "DAMAGED" if body.gate_action == "DAMAGE" else "PENDING_INSPECTION"
         row = {
-            "serial_no": body.serial_no.strip(),
+            "serial_no": sn,
             "owner_id": oid,
             "warehouse_id": str(body.warehouse_id),
             "material_id": str(body.material_id),
@@ -293,9 +403,9 @@ async def pending_inspection(user: CurrentUser = Depends(get_current_user), db: 
     if not wh_ids:
         return []
     return (await db.table("stock_boxes")
-            .select("*, materials(sku_code,name,unit,hsn_code), warehouses(name), gate_user:profiles!stock_boxes_gate_by_fkey(full_name,employee_code)")
+            .select("*, materials(sku_code,name,unit,hsn_code), warehouses(name), warehouse_shelves(shelf_code,zone,rack), gate_user:profiles!stock_boxes_gate_by_fkey(full_name,employee_code)")
             .in_("warehouse_id", wh_ids)
-            .in_("status", ["PENDING_INSPECTION", "DAMAGED"])
+            .in_("status", ["PENDING_INSPECTION", "DAMAGED", "OUT_PENDING_INSPECTION"])
             .order("gate_at", desc=True).limit(100).execute()).data
 
 
@@ -306,21 +416,24 @@ async def inspect_box(box_id: UUID, body: InspectBoxInput, user: CurrentUser = D
     if not res.data:
         raise HTTPException(404, "Box entry not found")
     box = res.data[0]
-    if box["status"] not in ("PENDING_INSPECTION", "DAMAGED"):
+    if box["status"] not in ("PENDING_INSPECTION", "DAMAGED", "OUT_PENDING_INSPECTION"):
         raise HTTPException(400, f"Box already {box['status']}")
 
-    if body.action == "APPROVE":
+    if box["status"] == "OUT_PENDING_INSPECTION" or box["gate_action"] == "OUT":
+        # Stock OUT approval: do NOT post stock_ledger yet; Gate final scan posts OUT & dispatches
+        new_status = "OUT_APPROVED" if body.action == "APPROVE" else ("DAMAGED" if body.action == "DAMAGE" else "REJECTED")
+    elif body.action == "APPROVE":
         # Post IN to main warehouse stock_ledger only after Supervisor approval!
         await db.table("stock_ledger").insert({
             "warehouse_id": box["warehouse_id"],
             "material_id": box["material_id"],
-            "txn_type": "IN" if box["gate_action"] == "IN" else "OUT",
+            "txn_type": "IN",
             "quantity": float(box["quantity"]),
             "challan_no": box["serial_no"],
             "remarks": body.remarks or f"Inspected & approved ({box['serial_no']})",
             "created_by": str(user.id),
         }).execute()
-        new_status = "INSPECTED_APPROVED" if box["gate_action"] == "IN" else "SHELVED"
+        new_status = "INSPECTED_APPROVED"
     elif body.action == "DAMAGE":
         new_status = "DAMAGED"
     else:

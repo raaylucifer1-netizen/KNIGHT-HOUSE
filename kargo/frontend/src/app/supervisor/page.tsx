@@ -14,6 +14,7 @@ interface PendingBox {
   status: string; gate_remarks: string | null; gate_at: string;
   materials: { sku_code: string; name: string; unit: string; hsn_code?: string | null };
   warehouses: { name: string };
+  warehouse_shelves?: { shelf_code: string; zone?: string | null; rack?: string | null } | null;
   gate_user?: { full_name: string; employee_code?: string | null };
 }
 
@@ -59,12 +60,16 @@ function SupervisorDesk() {
       .catch(() => {});
   }, [loadInward, open]);
 
-  async function inspect(id: string, action: "APPROVE" | "DAMAGE" | "REJECT") {
+  async function inspect(id: string, action: "APPROVE" | "DAMAGE" | "REJECT", gateAction?: string) {
     setError("");
     setNotice("");
     try {
       await api.post(`/api/inward/inspect/${id}`, { action });
-      setNotice(action === "APPROVE" ? "Box approved & entered into main warehouse stock" : `Box marked ${action}`);
+      if (action === "APPROVE") {
+        setNotice(gateAction === "OUT" ? "Approved for Gate Stock OUT dispatch" : "Box approved & entered into main warehouse stock");
+      } else {
+        setNotice(`Box marked ${action}`);
+      }
       loadInward();
     } catch (err) {
       setError((err as Error).message);
@@ -101,17 +106,25 @@ function SupervisorDesk() {
               {pending.map((b) => (
                 <tr key={b.id} className="hover:bg-field">
                   <td className="td num text-xs text-muted">{stamp(b.gate_at)}</td>
-                  <td className="td num text-xs font-semibold text-ok">{b.serial_no}</td>
-                  <td className="td"><span className="num text-xs text-muted">{b.materials.sku_code}</span> {b.materials.name}</td>
+                  <td className="td num text-xs font-semibold">
+                    <span className={b.gate_action === "OUT" ? "text-out" : "text-ok"}>{b.serial_no}</span>
+                    <span className={`ml-1.5 rounded border px-1 py-0.5 text-[10px] ${b.gate_action === "OUT" ? "border-out/40 text-out" : "border-ok/40 text-ok"}`}>
+                      {b.gate_action}
+                    </span>
+                  </td>
+                  <td className="td">
+                    <span className="num text-xs text-muted">{b.materials.sku_code}</span> {b.materials.name}
+                    {b.warehouse_shelves?.shelf_code && <span className="ml-2 num text-xs text-out">Shelf: {b.warehouse_shelves.shelf_code}</span>}
+                  </td>
                   <td className="td num">{qty(b.quantity)} {b.materials.unit}{b.damaged_qty > 0 ? <span className="text-crit"> ({qty(b.damaged_qty)} dmg)</span> : ""}</td>
                   <td className="td text-xs">{b.gate_user?.employee_code ?? ""} {b.gate_user?.full_name}</td>
                   <td className="td text-xs text-muted">{b.gate_remarks || "—"}</td>
                   <td className="td">
                     <div className="flex flex-wrap gap-1.5">
-                      <button type="button" className="btn min-h-[32px] border-ok px-2.5 text-xs text-ok" onClick={() => inspect(b.id, "APPROVE")}>
-                        <CheckCircle2 size={13} /> Approve &amp; Stock IN
+                      <button type="button" className={`btn min-h-[32px] px-2.5 text-xs ${b.gate_action === "OUT" ? "border-out text-out" : "border-ok text-ok"}`} onClick={() => inspect(b.id, "APPROVE", b.gate_action)}>
+                        <CheckCircle2 size={13} /> {b.gate_action === "OUT" ? "Approve for Gate OUT" : "Approve & Stock IN"}
                       </button>
-                      <button type="button" className="btn min-h-[32px] border-crit/50 px-2.5 text-xs text-crit" onClick={() => inspect(b.id, "REJECT")}>
+                      <button type="button" className="btn min-h-[32px] border-crit/50 px-2.5 text-xs text-crit" onClick={() => inspect(b.id, "REJECT", b.gate_action)}>
                         <XCircle size={13} /> Reject
                       </button>
                     </div>

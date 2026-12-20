@@ -237,6 +237,16 @@ class LabelGenerateInput(Strict):
 class DecodeInput(Strict):
     code: str = Field(min_length=1, max_length=2000)
     expected_type: Literal["IN", "OUT"] | None = None
+    stage: Literal["pick", "gate"] = "gate"
+
+
+class OutPickInput(Strict):
+    serial_no: str = Field(min_length=1, max_length=80)
+    warehouse_id: UUID
+    material_id: UUID
+    shelf_code: str = Field(min_length=1, max_length=60)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    remarks: str | None = Field(None, max_length=300)
 
 
 class GateEntryInput(Strict):

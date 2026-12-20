@@ -5,6 +5,11 @@ import AppShell, { useSession } from "@/components/layout/AppShell";
 import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 import { api, qty, stamp } from "@/lib/api";
 
+interface ShelfSuggestion {
+  shelf_id: string; shelf_code: string; zone?: string | null; rack?: string | null;
+  warehouse_name?: string; shelved_qty: number;
+}
+
 interface DecodedBox {
   kind: "box" | "shelf";
   encrypted?: boolean;
@@ -16,6 +21,7 @@ interface DecodedBox {
   box?: {
     id: string; status: string; gate_action: string; quantity: number; damaged_qty: number;
     gate_remarks?: string | null; inspection_remarks?: string | null;
+    warehouse_shelves?: { shelf_code: string; zone?: string | null; rack?: string | null } | null;
   } | null;
   shelf?: { id: string; shelf_code: string; zone?: string | null; rack?: string | null };
 }
@@ -30,7 +36,7 @@ function GateFloor() {
   const { profile, warehouses } = useSession();
   const whId = profile.warehouse_id ?? warehouses[0]?.id ?? "";
 
-  const [scanMode, setScanMode] = useState<"box" | "putaway_box" | "putaway_shelf" | null>(null);
+  const [scanMode, setScanMode] = useState<"box" | "putaway_box" | "putaway_shelf" | "out_pick_box" | "out_pick_shelf" | null>(null);
   const [decoded, setDecoded] = useState<DecodedBox | null>(null);
   const [gateAction, setGateAction] = useState<"IN" | "OUT" | "DAMAGE">("IN");
   const [quantity, setQuantity] = useState("");
@@ -40,6 +46,11 @@ function GateFloor() {
   const [putawayOpen, setPutawayOpen] = useState(false);
   const [putSerial, setPutSerial] = useState("");
   const [putShelf, setPutShelf] = useState("");
+  const [outPickOpen, setOutPickOpen] = useState(false);
+  const [outPickBox, setOutPickBox] = useState<DecodedBox["payload"] | null>(null);
+  const [outPickShelf, setOutPickShelf] = useState("");
+  const [outPickQty, setOutPickQty] = useState("");
+  const [shelfHints, setShelfHints] = useState<ShelfSuggestion[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,6 +66,7 @@ function GateFloor() {
     setNotice("");
     setDecoded(null);
     setPutawayOpen(false);
+    setOutPickOpen(false);
     setGateAction(action);
     setScanMode("box");
   }
@@ -63,8 +75,21 @@ function GateFloor() {
     setError("");
     setNotice("");
     setDecoded(null);
+    setOutPickOpen(false);
     setPutawayOpen(true);
     setScanMode("putaway_box");
+  }
+
+  function startOutPick() {
+    setError("");
+    setNotice("");
+    setDecoded(null);
+    setPutawayOpen(false);
+    setOutPickBox(null);
+    setOutPickShelf("");
+    setShelfHints([]);
+    setOutPickOpen(true);
+    setScanMode("out_pick_box");
   }
 
   async function handleScan(code: string) {
@@ -74,16 +99,24 @@ function GateFloor() {
     setNotice("");
     try {
       const trimmed = code.trim();
-      if (mode === "box" && gateAction === "OUT" && (trimmed.startsWith("KNTIN1:") || trimmed.startsWith("KNT1:") || trimmed.startsWith("SN-IN-"))) {
-        setError("Encrypted Stock IN label cannot be scanned with Stock OUT scanner.");
-        return;
+      if ((mode === "box" && gateAction === "OUT") || mode === "out_pick_box") {
+        if (trimmed.startsWith("KNTIN1:") || trimmed.startsWith("KNT1:") || trimmed.startsWith("SN-IN-")) {
+          setError("Encrypted Stock IN label cannot be scanned with Stock OUT scanner.");
+          return;
+        }
       }
       if (mode === "box" && gateAction === "IN" && (trimmed.startsWith("KNTOUT1:") || trimmed.startsWith("SN-OUT-"))) {
         setError("Encrypted Stock OUT label cannot be scanned with Stock IN scanner.");
         return;
       }
-      const expectedType = mode === "box" && (gateAction === "IN" || gateAction === "OUT") ? gateAction : undefined;
-      const res = await api.post<DecodedBox>("/api/inward/decode", { code: trimmed, expected_type: expectedType });
+      const expectedType =
+        mode === "out_pick_box"
+          ? "OUT"
+          : mode === "box" && (gateAction === "IN" || gateAction === "OUT")
+            ? gateAction
+            : undefined;
+      const stage = mode === "out_pick_box" ? "pick" : "gate";
+      const res = await api.post<DecodedBox>("/api/inward/decode", { code: trimmed, expected_type: expectedType, stage });
       if (mode === "box") {
         if (res.kind !== "box" || !res.payload) { setError("Scan a box QR/serial, not a shelf label"); return; }
         setDecoded(res);
@@ -91,6 +124,24 @@ function GateFloor() {
         if (res.box?.status === "INSPECTED_APPROVED") {
           setPutSerial(res.payload.sn);
         }
+      } else if (mode === "out_pick_box") {
+        if (res.kind !== "box" || !res.payload) { setError("Scan a Stock OUT box QR/serial"); return; }
+        if (res.box) {
+          setError(`Box ${res.payload.sn} already recorded (Status: ${res.box.status})`);
+          return;
+        }
+        setOutPickBox(res.payload);
+        setOutPickQty(String(res.payload.qty));
+        setOutPickOpen(true);
+        api.get<ShelfSuggestion[]>(`/api/inward/shelf-locations?material_id=${res.payload.mid}`)
+          .then((hints) => {
+            setShelfHints(hints);
+            if (hints.length === 1) setOutPickShelf(hints[0].shelf_code);
+          })
+          .catch(() => {});
+      } else if (mode === "out_pick_shelf") {
+        if (res.kind === "shelf" && res.shelf) setOutPickShelf(res.shelf.shelf_code);
+        else setOutPickShelf(trimmed.replace(/^LOC:/i, "").trim().toUpperCase());
       } else if (mode === "putaway_box") {
         if (res.kind !== "box" || !res.payload) { setError("Scan a box QR/serial"); return; }
         if (res.box && res.box.status !== "INSPECTED_APPROVED") {
@@ -102,10 +153,11 @@ function GateFloor() {
         setPutawayOpen(true);
       } else if (mode === "putaway_shelf") {
         if (res.kind === "shelf" && res.shelf) setPutShelf(res.shelf.shelf_code);
-        else setPutShelf(code.replace(/^LOC:/i, "").trim());
+        else setPutShelf(trimmed.replace(/^LOC:/i, "").trim());
       }
     } catch (err) {
       if (mode === "putaway_shelf") setPutShelf(code.replace(/^LOC:/i, "").trim());
+      else if (mode === "out_pick_shelf") setOutPickShelf(code.replace(/^LOC:/i, "").trim().toUpperCase());
       else setError((err as Error).message);
     }
   }
@@ -133,6 +185,34 @@ function GateFloor() {
       setDecoded(null);
       setRemarks("");
       setDamagedQty("0");
+      loadMine();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function submitOutPick(e: React.FormEvent) {
+    e.preventDefault();
+    if (!outPickBox || !whId || !outPickShelf.trim()) {
+      setError("Scan both Stock OUT box and Shelf barcode");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api.post("/api/inward/out-pick", {
+        serial_no: outPickBox.sn,
+        warehouse_id: whId,
+        material_id: outPickBox.mid,
+        shelf_code: outPickShelf.trim(),
+        quantity: Number(outPickQty),
+      });
+      setNotice(`Picked ${outPickBox.sn} from shelf ${outPickShelf.trim().toUpperCase()} — sent to Supervisor for inspection`);
+      setOutPickOpen(false);
+      setOutPickBox(null);
+      setOutPickShelf("");
+      setShelfHints([]);
       loadMine();
     } catch (err) {
       setError((err as Error).message);
@@ -172,7 +252,10 @@ function GateFloor() {
           <AlertTriangle size={20} /> Report Damage
         </button>
         <button type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
-          <MapPin size={20} /> Shelf Put-Away
+          <MapPin size={20} /> Shelf Put-Away (IN)
+        </button>
+        <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[56px] border-2 border-out/70 text-base text-out">
+          <MapPin size={20} /> Shelf Pick for Stock OUT (Step 1)
         </button>
       </div>
 
@@ -196,7 +279,7 @@ function GateFloor() {
             <div>HSN: <span className="num text-ink">{decoded.payload.hsn || "—"}</span></div>
           </div>
 
-          {decoded.box ? (
+          {decoded.box && decoded.box.status !== "OUT_APPROVED" ? (
             <div className="space-y-3 rounded border border-line bg-field p-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold uppercase">Current Status: {decoded.box.status}</span>
@@ -250,6 +333,61 @@ function GateFloor() {
             </form>
           )}
         </div>
+      )}
+
+      {outPickOpen && (
+        <form onSubmit={submitOutPick} className="panel space-y-3 border-out/40 p-4">
+          <h2 className="flex items-center gap-2 font-bold text-out">
+            <MapPin size={18} /> Step 1: Shelf Pick for Stock OUT
+          </h2>
+          {outPickBox ? (
+            <div className="rounded border border-line bg-field p-3 text-xs space-y-1">
+              <p className="font-semibold text-ink">{outPickBox.name} · <span className="num text-out">{outPickBox.sn}</span></p>
+              <p className="num text-muted">SKU: {outPickBox.sku}{outPickBox.hsn ? ` · HSN: ${outPickBox.hsn}` : ""} · Qty: {qty(outPickBox.qty)} {outPickBox.unit}</p>
+            </div>
+          ) : (
+            <button type="button" className="btn w-full border-out text-out" onClick={() => setScanMode("out_pick_box")}>
+              <Camera size={16} /> Scan Stock OUT Box QR
+            </button>
+          )}
+
+          {shelfHints.length > 0 && (
+            <div className="rounded border border-ok/30 bg-field p-2.5 text-xs space-y-1">
+              <p className="font-semibold text-ok">Suggested Shelves (from prior SKU/HSN history):</p>
+              <div className="flex flex-wrap gap-1.5">
+                {shelfHints.map((h) => (
+                  <button
+                    key={h.shelf_id}
+                    type="button"
+                    onClick={() => setOutPickShelf(h.shelf_code)}
+                    className={`btn min-h-[28px] px-2 text-xs ${outPickShelf === h.shelf_code ? "border-ok text-ok" : ""}`}
+                  >
+                    {h.shelf_code} ({qty(h.shelved_qty)})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {outPickBox && (
+            <>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label><span className="label">1. Shelf Barcode (LOC:...)</span>
+                  <div className="flex gap-2">
+                    <input className="input num flex-1 uppercase" required value={outPickShelf} onChange={(e) => setOutPickShelf(e.target.value)} placeholder="Scan shelf QR" />
+                    <button type="button" className="btn border-out text-out" onClick={() => setScanMode("out_pick_shelf")}><Camera size={16} /></button>
+                  </div>
+                </label>
+                <label><span className="label">2. Pick Qty ({outPickBox.unit})</span>
+                  <input className="input num" type="number" step="0.01" min="0.01" required value={outPickQty} onChange={(e) => setOutPickQty(e.target.value)} />
+                </label>
+              </div>
+              <button className="btn min-h-[48px] w-full border-out text-out" disabled={busy}>
+                {busy ? "Recording Pick..." : "Confirm Shelf Pick → Send to Supervisor"}
+              </button>
+            </>
+          )}
+        </form>
       )}
 
       {putawayOpen && !decoded && (
