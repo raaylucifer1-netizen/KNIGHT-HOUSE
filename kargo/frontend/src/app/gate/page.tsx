@@ -8,8 +8,9 @@ import { api, qty, stamp } from "@/lib/api";
 interface DecodedBox {
   kind: "box" | "shelf";
   encrypted?: boolean;
+  label_type?: "IN" | "OUT";
   payload?: {
-    sn: string; mid: string; sku: string; name: string; hsn?: string;
+    sn: string; mid: string; lt?: "IN" | "OUT"; sku: string; name: string; hsn?: string;
     price?: number; qty: number; unit: string; from?: string; to?: string; dest?: string; notes?: string;
   };
   box?: {
@@ -52,6 +53,7 @@ function GateFloor() {
   function startGateAction(action: "IN" | "OUT" | "DAMAGE") {
     setError("");
     setNotice("");
+    setDecoded(null);
     setPutawayOpen(false);
     setGateAction(action);
     setScanMode("box");
@@ -71,8 +73,17 @@ function GateFloor() {
     setError("");
     setNotice("");
     try {
+      const trimmed = code.trim();
+      if (mode === "box" && gateAction === "OUT" && (trimmed.startsWith("KNTIN1:") || trimmed.startsWith("KNT1:") || trimmed.startsWith("SN-IN-"))) {
+        setError("Encrypted Stock IN label cannot be scanned with Stock OUT scanner.");
+        return;
+      }
+      if (mode === "box" && gateAction === "IN" && (trimmed.startsWith("KNTOUT1:") || trimmed.startsWith("SN-OUT-"))) {
+        setError("Encrypted Stock OUT label cannot be scanned with Stock IN scanner.");
+        return;
+      }
       const expectedType = mode === "box" && (gateAction === "IN" || gateAction === "OUT") ? gateAction : undefined;
-      const res = await api.post<DecodedBox>("/api/inward/decode", { code, expected_type: expectedType });
+      const res = await api.post<DecodedBox>("/api/inward/decode", { code: trimmed, expected_type: expectedType });
       if (mode === "box") {
         if (res.kind !== "box" || !res.payload) { setError("Scan a box QR/serial, not a shelf label"); return; }
         setDecoded(res);
@@ -114,7 +125,11 @@ function GateFloor() {
         gate_action: gateAction,
         remarks: remarks.trim() || undefined,
       });
-      setNotice(`Gate ${gateAction} recorded for ${decoded.payload.sn} — sent to Supervisor for inspection`);
+      setNotice(
+        gateAction === "OUT"
+          ? `Gate OUT dispatched for ${decoded.payload.sn} — stock deducted (no inspection needed)`
+          : `Gate ${gateAction} recorded for ${decoded.payload.sn} — sent to Supervisor for inspection`,
+      );
       setDecoded(null);
       setRemarks("");
       setDamagedQty("0");
@@ -215,9 +230,14 @@ function GateFloor() {
               <div className="grid grid-cols-3 gap-2">
                 <label><span className="label">Action</span>
                   <select className="input" value={gateAction} onChange={(e) => setGateAction(e.target.value as "IN" | "OUT" | "DAMAGE")}>
-                    <option value="IN">IN (Received)</option>
-                    <option value="OUT">OUT</option>
-                    <option value="DAMAGE">DAMAGE</option>
+                    {(decoded.label_type ?? decoded.payload.lt ?? "IN") === "OUT" ? (
+                      <option value="OUT">OUT (Dispatch)</option>
+                    ) : (
+                      <>
+                        <option value="IN">IN (Received)</option>
+                        <option value="DAMAGE">DAMAGE</option>
+                      </>
+                    )}
                   </select>
                 </label>
                 <label><span className="label">Qty ({decoded.payload.unit})</span><input className="input num" type="number" step="0.01" required value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
@@ -269,7 +289,7 @@ function GateFloor() {
                 <td className="td">{m.materials.name}</td>
                 <td className="td num text-xs">{m.gate_action}</td>
                 <td className="td num">{qty(m.quantity)} {m.materials.unit}</td>
-                <td className="td num text-xs">{m.status}</td>
+                <td className="td num text-xs">{m.gate_action === "OUT" && m.status === "INSPECTED_APPROVED" ? "DISPATCHED" : m.status}</td>
               </tr>
             ))}
           </tbody>

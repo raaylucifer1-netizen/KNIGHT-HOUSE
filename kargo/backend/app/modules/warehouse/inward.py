@@ -229,9 +229,36 @@ async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_curre
             ltype = lbl[0].get("label_type") or _token_label_type(lbl[0].get("encrypted_token"))
             if ltype != body.gate_action:
                 raise HTTPException(403, f"Stock {ltype} label cannot be submitted as Stock {body.gate_action}.")
-    status = "DAMAGED" if body.gate_action == "DAMAGE" else "PENDING_INSPECTION"
-    try:
-        return (await db.table("stock_boxes").insert({
+
+    if body.gate_action == "OUT":
+        # Material leaving the warehouse is already inspected inside — post OUT directly, no Supervisor inspection
+        await db.table("stock_ledger").insert({
+            "warehouse_id": str(body.warehouse_id),
+            "material_id": str(body.material_id),
+            "txn_type": "OUT",
+            "quantity": float(body.quantity),
+            "challan_no": body.serial_no.strip(),
+            "remarks": body.remarks or f"Gate Stock OUT ({body.serial_no.strip()})",
+            "created_by": str(user.id),
+        }).execute()
+        row = {
+            "serial_no": body.serial_no.strip(),
+            "owner_id": oid,
+            "warehouse_id": str(body.warehouse_id),
+            "material_id": str(body.material_id),
+            "quantity": float(body.quantity),
+            "damaged_qty": float(body.damaged_qty),
+            "gate_action": "OUT",
+            "status": "INSPECTED_APPROVED",
+            "gate_remarks": body.remarks,
+            "gate_by": str(user.id),
+            "inspected_by": str(user.id),
+            "inspected_at": datetime.now(timezone.utc).isoformat(),
+            "inspection_remarks": "Stock OUT dispatched (pre-inspected)",
+        }
+    else:
+        status = "DAMAGED" if body.gate_action == "DAMAGE" else "PENDING_INSPECTION"
+        row = {
             "serial_no": body.serial_no.strip(),
             "owner_id": oid,
             "warehouse_id": str(body.warehouse_id),
@@ -242,7 +269,9 @@ async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_curre
             "status": status,
             "gate_remarks": body.remarks,
             "gate_by": str(user.id),
-        }).execute()).data[0]
+        }
+    try:
+        return (await db.table("stock_boxes").insert(row).execute()).data[0]
     except APIError as e:
         if e.code == "23505":
             raise HTTPException(409, f"Serial '{body.serial_no}' already recorded at gate")
