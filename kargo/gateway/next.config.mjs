@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async rewrites() {
-    const apiBase = (process.env.NEXT_PUBLIC_API_BASE || "https://kargostore-api.vercel.app").replace(/\/$/, "");
+    const apiBase = (process.env.NEXT_PUBLIC_API_BASE || "https://kargo-sand.vercel.app").replace(/\/$/, "");
     return [
       {
         source: "/api/:path*",
