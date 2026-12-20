@@ -38,8 +38,8 @@ export default function LoginPage() {
       <form onSubmit={submit} className="panel w-full max-w-sm space-y-5 p-6">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KNIGHT</h1>
-            <p className="text-xs text-muted">Warehouse &amp; Retail Operations</p>
+            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
+            <p className="text-xs text-muted">Warehouse Operations</p>
           </div>
           <Link href="/signup" className="btn min-h-[34px] border-ok/60 px-2.5 text-xs text-ok">
             <UserPlus size={14} /> New Account

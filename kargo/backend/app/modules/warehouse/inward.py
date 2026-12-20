@@ -242,6 +242,23 @@ async def create_shelf(body: ShelfCreate, user: CurrentUser = Depends(get_curren
         raise
 
 
+async def _picked_out_by_shelf_mat(db: AsyncClient, wh_ids: list[str], material_id: str | None = None) -> dict[tuple[str, str], float]:
+    q = (db.table("stock_boxes")
+         .select("shelf_id,material_id,quantity")
+         .in_("warehouse_id", wh_ids)
+         .eq("gate_action", "OUT")
+         .in_("status", ["OUT_PENDING_INSPECTION", "OUT_APPROVED", "OUT_DISPATCHED"]))
+    if material_id:
+        q = q.eq("material_id", material_id)
+    out_rows = (await q.execute()).data
+    totals: dict[tuple[str, str], float] = {}
+    for r in out_rows:
+        sid, mid = r.get("shelf_id"), r.get("material_id")
+        if sid and mid:
+            totals[(sid, mid)] = round(totals.get((sid, mid), 0.0) + float(r.get("quantity") or 0), 2)
+    return totals
+
+
 @router.get("/shelf-locations")
 async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | None = None,
                                        user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
@@ -256,6 +273,7 @@ async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | N
             .in_("warehouse_id", wh_ids)
             .eq("status", "SHELVED")
             .order("putaway_at", desc=True).limit(100).execute()).data
+    picked = await _picked_out_by_shelf_mat(db, wh_ids, str(material_id))
     grouped: dict[str, dict] = {}
     for r in rows:
         sh = r.get("warehouse_shelves")
@@ -272,7 +290,13 @@ async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | N
                 "shelved_qty": 0.0,
             }
         grouped[sid]["shelved_qty"] += float(r.get("quantity") or 0)
-    return list(grouped.values())
+    result = []
+    for sid, item in grouped.items():
+        rem = round(item["shelved_qty"] - picked.get((sid, str(material_id)), 0.0), 2)
+        if rem > 0:
+            item["shelved_qty"] = rem
+            result.append(item)
+    return result
 
 
 @router.post("/out-pick", status_code=201)
@@ -495,10 +519,22 @@ async def shelf_stock(warehouse_id: UUID | None = None, user: CurrentUser = Depe
     wh_ids = [str(wh)] if wh else await owner_warehouse_ids(db, user)
     if not wh_ids:
         return []
-    return (await db.table("stock_boxes")
+    rows = (await db.table("stock_boxes")
             .select("*, materials(sku_code,name,unit), warehouses(name), "
                     "warehouse_shelves(shelf_code,zone,rack), "
                     "putaway_user:profiles!stock_boxes_putaway_by_fkey(full_name,employee_code)")
             .in_("warehouse_id", wh_ids)
             .eq("status", "SHELVED")
             .order("putaway_at", desc=True).limit(100).execute()).data
+    picked = await _picked_out_by_shelf_mat(db, wh_ids)
+    out = []
+    for r in rows:
+        sid, mid = r.get("shelf_id"), r.get("material_id")
+        qty_val = float(r.get("quantity") or 0)
+        if sid and mid and picked.get((sid, mid), 0.0) > 0:
+            deduct = min(qty_val, picked[(sid, mid)])
+            qty_val = round(qty_val - deduct, 2)
+            picked[(sid, mid)] = round(picked[(sid, mid)] - deduct, 2)
+        if qty_val > 0:
+            out.append({**r, "quantity": qty_val})
+    return out

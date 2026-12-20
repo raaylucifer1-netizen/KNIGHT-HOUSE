@@ -182,8 +182,8 @@ function LabelsDesk() {
             <label><span className="label">HSN Code</span><input className="input num" value={hsn} onChange={(e) => setHsn(e.target.value)} /></label>
             <label><span className="label">Price (₹)</span><input className="input num" type="number" step="0.01" min="0" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
             <label><span className="label">Sender (Isne Bheja)</span><input className="input" value={sender} onChange={(e) => setSender(e.target.value)} placeholder="Supplier / Hub" /></label>
-            <label><span className="label">Receiver (Ye Receive Karega)</span><input className="input" value={receiver} onChange={(e) => setReceiver(e.target.value)} placeholder="Gate / Store" /></label>
-            <label><span className="label">Destination (Yaha Jaa Raha)</span><input className="input" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="Warehouse / Store" /></label>
+            <label><span className="label">Receiver (Ye Receive Karega)</span><input className="input" value={receiver} onChange={(e) => setReceiver(e.target.value)} placeholder="Gate / Hub" /></label>
+            <label><span className="label">Destination (Yaha Jaa Raha)</span><input className="input" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="Destination Warehouse" /></label>
             <label><span className="label">Extra Notes</span><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Batch / fragile" /></label>
             <div className="sm:col-span-3">
               <button className="btn w-full border-ok text-ok" disabled={busy}>

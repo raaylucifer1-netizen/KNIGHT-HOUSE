@@ -221,11 +221,15 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
     if wh:
         pq = pq.eq("warehouse_id", str(wh))
     staff = (await pq.execute()).data
+    staff_ids = [s["id"] for s in staff]
+    if not staff_ids:
+        return {"work_date": target_date, "items": []}
 
-    cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap,shifts(name,start_time,end_time)").execute()).data}
-    logs = {l["user_id"]: l for l in (await db.table("attendance_logs").select("*, shifts(name,start_time,end_time)").eq("work_date", target_date).execute()).data}
+    cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap,shifts(name,start_time,end_time)").in_("user_id", staff_ids).execute()).data}
+    logs = {l["user_id"]: l for l in (await db.table("attendance_logs").select("*, shifts(name,start_time,end_time)").in_("user_id", staff_ids).eq("work_date", target_date).execute()).data}
     period_logs = (await db.table("attendance_logs")
                    .select("user_id,work_date,check_in_at,check_out_at")
+                   .in_("user_id", staff_ids)
                    .gte("work_date", q_start)
                    .lte("work_date", q_end).execute()).data
 
@@ -422,10 +426,13 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
     if warehouse_id:
         pq = pq.eq("warehouse_id", str(warehouse_id))
     staff = (await pq.execute()).data
+    staff_ids = [s["id"] for s in staff]
+    if not staff_ids:
+        return {"month_key": month_key, "items": []}
 
-    cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("*, shifts(name,start_time,end_time)").execute()).data}
-    logs = (await db.table("attendance_logs").select("user_id,status").gte("work_date", start_d).lte("work_date", end_d).execute()).data
-    pays = {p["user_id"]: p for p in (await db.table("salary_payments").select("*").eq("month_key", month_key).execute()).data}
+    cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("*, shifts(name,start_time,end_time)").in_("user_id", staff_ids).execute()).data}
+    logs = (await db.table("attendance_logs").select("user_id,status").in_("user_id", staff_ids).gte("work_date", start_d).lte("work_date", end_d).execute()).data
+    pays = {p["user_id"]: p for p in (await db.table("salary_payments").select("*").in_("user_id", staff_ids).eq("month_key", month_key).execute()).data}
 
     counts: dict[str, dict[str, int]] = {}
     for l in logs:

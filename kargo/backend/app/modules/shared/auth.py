@@ -250,9 +250,17 @@ async def accept_invite(token: str, body: InviteAccept, db: AsyncClient = Depend
         raise HTTPException(400, "This invite link has expired")
 
     try:
-        auth_res = await db.auth.sign_up({"email": email, "password": body.password})
+        auth_res = await db.auth.admin.create_user({
+            "email": email,
+            "password": body.password,
+            "email_confirm": True,
+            "user_metadata": {"full_name": body.full_name},
+        })
     except Exception as e:
-        raise HTTPException(400, f"Registration failed: {e}")
+        msg = str(e)
+        if "already" in msg.lower() or "registered" in msg.lower() or "exists" in msg.lower():
+            raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
+        raise HTTPException(400, f"Registration failed: {msg}")
 
     if not auth_res.user:
         raise HTTPException(400, "Could not create account")

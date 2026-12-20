@@ -40,9 +40,9 @@ export default function OwnerAnalyticsPanel({ warehouseId, version }: { warehous
       {(data.by_store.length > 0 || data.top_products.length > 0) && (
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="panel overflow-x-auto">
-            <div className="border-b border-line px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-muted">Store-wise Sales &amp; Profit</div>
+            <div className="border-b border-line px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-muted">Warehouse-wise Summary</div>
             <table className="w-full">
-              <thead><tr>{["Store", "Bills", "Revenue", "Profit"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+              <thead><tr>{["Warehouse", "Bills", "Revenue", "Profit"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody>
                 {data.by_store.map((s) => (
                   <tr key={s.warehouse_id} className="hover:bg-field">

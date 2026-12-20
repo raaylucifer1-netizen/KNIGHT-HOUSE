@@ -47,14 +47,14 @@ export default function JoinPage() {
     <main className="grid min-h-screen place-items-center p-4">
       <form onSubmit={submit} className="panel w-full max-w-md space-y-4 p-6">
         <div className="space-y-1">
-          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KNIGHT</h1>
+          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
           {info ? (
             <p className="text-xs text-muted">
               Invited by <span className="text-ink font-semibold">{info.owner_name}</span> as{" "}
               <span className="uppercase text-ok font-semibold">{info.role}</span> at <span className="text-ink">{info.warehouse_name}</span>
             </p>
           ) : (
-            <p className="text-xs text-muted">Employee / Cashier Registration</p>
+            <p className="text-xs text-muted">Warehouse Staff Registration</p>
           )}
         </div>
 

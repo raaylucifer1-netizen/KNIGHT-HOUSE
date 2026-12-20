@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Unit = Literal["kg", "box", "piece", "litre"]
 TxnType = Literal["IN", "OUT", "DAMAGE", "ADJUSTMENT", "TRANSFER_OUT", "TRANSFER_IN", "SALE"]
-LocationType = Literal["warehouse", "store"]
+LocationType = Literal["warehouse"]
 PaymentMode = Literal["CASH", "UPI", "CARD"]
 
 
@@ -130,7 +130,7 @@ class StaffCreate(Strict):
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=6, max_length=128)
     full_name: str = Field(min_length=1, max_length=120)
-    role: Literal["gate", "supervisor", "manager", "owner", "cashier"]
+    role: Literal["gate", "supervisor", "manager", "owner"]
     warehouse_id: UUID | None = None
 
     @model_validator(mode="after")
@@ -141,7 +141,7 @@ class StaffCreate(Strict):
 
 
 class StaffUpdate(Strict):
-    role: Literal["gate", "supervisor", "manager", "owner", "cashier"] | None = None
+    role: Literal["gate", "supervisor", "manager", "owner"] | None = None
     warehouse_id: UUID | None = None
 
 
@@ -154,7 +154,7 @@ class OwnerSignup(Strict):
 
 
 class InviteCreate(Strict):
-    role: Literal["gate", "supervisor", "manager", "cashier"]
+    role: Literal["gate", "supervisor", "manager"]
     warehouse_id: UUID
 
 

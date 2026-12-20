@@ -37,7 +37,7 @@ export default function SignupPage() {
     <main className="grid min-h-screen place-items-center p-4">
       <form onSubmit={submit} className="panel w-full max-w-md space-y-4 p-6">
         <div className="space-y-1">
-          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KNIGHT</h1>
+          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
           <p className="text-xs text-muted">Register New Business Owner (Real Google / Microsoft / Yahoo / Company Email Required)</p>
         </div>
 

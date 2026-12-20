@@ -512,12 +512,12 @@ function HrmsDesk() {
               <input type="month" className="input num max-w-[170px]" value={monthKey} onChange={(e) => setMonthKey(e.target.value)} />
               <select className="input max-w-[150px]" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
                 <option value="">All Roles</option>
-                <option value="cashier">Cashier</option>
+                <option value="gate">Gate / Put-away</option>
                 <option value="supervisor">Supervisor</option>
                 <option value="manager">Manager</option>
               </select>
               <select className="input max-w-[200px]" value={whFilter} onChange={(e) => setWhFilter(e.target.value)}>
-                <option value="">All Stores &amp; Warehouses</option>
+                <option value="">All Warehouses</option>
                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>

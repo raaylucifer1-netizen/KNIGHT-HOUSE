@@ -5,7 +5,7 @@ from .core.config import get_settings
 from .modules.shared import auth, categories, hrms, materials, reports
 from .modules.warehouse import inward, stock, transfers
 
-app = FastAPI(title="KNIGHT Warehouse API")
+app = FastAPI(title="KARGO Warehouse API")
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list,
                    allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])
 
