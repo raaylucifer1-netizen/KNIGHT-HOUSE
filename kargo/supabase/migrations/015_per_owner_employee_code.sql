@@ -28,3 +28,15 @@ begin
   return new;
 end;
 $$;
+
+-- Backfill all existing profiles per owner_id ordered by created_at timestamp
+with ranked as (
+  select
+    id,
+    row_number() over (partition by coalesce(owner_id, id) order by created_at asc, id asc) - 1 as seq_no
+  from profiles
+)
+update profiles p
+set employee_code = 'EMP-' || lpad(r.seq_no::text, 4, '0')
+from ranked r
+where p.id = r.id;

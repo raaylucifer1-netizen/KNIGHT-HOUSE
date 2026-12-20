@@ -70,6 +70,18 @@ def decode_token(token: str) -> dict:
                       options={"require": ["exp", "sub"]})
 
 
+async def owner_employee_code_map(db: AsyncClient, owner_id: str) -> dict[str, str]:
+    rows = (
+        await db.table("profiles")
+        .select("id,created_at")
+        .eq("owner_id", owner_id)
+        .order("created_at")
+        .order("id")
+        .execute()
+    ).data
+    return {r["id"]: f"EMP-{idx:04d}" for idx, r in enumerate(rows)}
+
+
 async def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: AsyncClient = Depends(get_db),
@@ -83,7 +95,11 @@ async def get_current_user(
     res = await db.table("profiles").select("*").eq("id", claims["sub"]).execute()
     if not res.data:
         raise HTTPException(403, "No profile assigned to this account")
-    return CurrentUser(**res.data[0])
+    row = res.data[0]
+    oid = str(row.get("owner_id") or row["id"])
+    code_map = await owner_employee_code_map(db, oid)
+    row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
+    return CurrentUser(**row)
 
 
 def require_roles(roles: list[str]):

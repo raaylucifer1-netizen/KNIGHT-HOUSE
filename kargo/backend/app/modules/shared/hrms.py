@@ -9,7 +9,7 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
-from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
+from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, owner_scope_id, require_roles, scoped_warehouse
 from ...schemas.wms import (
     AttendanceMark,
     PayrollConfigUpdate,
@@ -172,13 +172,14 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
     cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap,shifts(name,start_time,end_time)").execute()).data}
     logs = {l["user_id"]: l for l in (await db.table("attendance_logs").select("*, shifts(name,start_time,end_time)").eq("work_date", target_date).execute()).data}
 
+    code_map = await owner_employee_code_map(db, owner_scope_id(user))
     rows = []
     for s in staff:
         log = logs.get(s["id"])
         cfg = cfgs.get(s["id"])
         rows.append({
             "user_id": s["id"],
-            "employee_code": s.get("employee_code"),
+            "employee_code": code_map.get(s["id"], s.get("employee_code")),
             "full_name": s["full_name"],
             "role": s["role"],
             "warehouse_id": s["warehouse_id"],
@@ -243,8 +244,9 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
             pq = pq.eq("warehouse_id", str(user.warehouse_id))
         staff = (await pq.execute()).data
         cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap").execute()).data}
+        code_map = await owner_employee_code_map(db, oid)
         candidates = [
-            {**s, "shift_id": cfgs.get(s["id"], {}).get("shift_id"), "willing_to_swap": cfgs.get(s["id"], {}).get("willing_to_swap", False)}
+            {**s, "employee_code": code_map.get(s["id"], s.get("employee_code")), "shift_id": cfgs.get(s["id"], {}).get("shift_id"), "willing_to_swap": cfgs.get(s["id"], {}).get("willing_to_swap", False)}
             for s in staff
         ]
     return {"items": reqs, "candidates": candidates}
@@ -358,6 +360,7 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
         if l["status"] in c:
             c[l["status"]] += 1
 
+    code_map = await owner_employee_code_map(db, owner_scope_id(user))
     rows = []
     for s in staff:
         uid = s["id"]
@@ -370,7 +373,7 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
         paid = pays.get(uid)
         rows.append({
             "user_id": uid,
-            "employee_code": s.get("employee_code"),
+            "employee_code": code_map.get(uid, s.get("employee_code")),
             "full_name": s["full_name"],
             "role": s["role"],
             "warehouse_name": s["warehouses"]["name"] if s.get("warehouses") else "All Sites",

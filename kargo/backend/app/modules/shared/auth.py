@@ -7,7 +7,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ...core.database import get_db
-from ...core.security import CurrentUser, get_current_user, require_roles, validate_real_email
+from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -150,9 +150,10 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: 
                 .select("*,warehouses:warehouses!profiles_warehouse_id_fkey(name)")
                 .eq("owner_id", oid)
                 .order("created_at", desc=True).execute()).data
+    code_map = await owner_employee_code_map(db, oid)
     users = await db.auth.admin.list_users()
     user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}
-    return [{**p, **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
+    return [{**p, "employee_code": code_map.get(p["id"], p.get("employee_code")), **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
 
 
 @router.post("/staff", status_code=201)
@@ -181,7 +182,10 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
         res = await _upsert_profile_with_code(db, row, oid)
     except APIError as e:
         raise HTTPException(400, f"Could not save staff profile: {e.message}")
-    return res.data[0]
+    code_map = await owner_employee_code_map(db, oid)
+    data = res.data[0]
+    data["employee_code"] = code_map.get(data["id"], data.get("employee_code"))
+    return data
 
 
 @router.patch("/staff/{user_id}")
