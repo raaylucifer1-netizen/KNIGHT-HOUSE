@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { TZ } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useSession } from "./AppShell";
+import ThemeToggle from "./ThemeToggle";
 
 export default function TopTelemetryBar({ title }: { title: string }) {
   const { profile, warehouses } = useSession();
@@ -33,7 +34,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
     <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-line bg-panel/90 px-4 backdrop-blur print:hidden">
       <div className="flex items-center gap-2">
         <Shield size={18} className="text-ok" />
-        <span className="font-mono text-sm font-bold tracking-wider">KNIGHT</span>
+        <span className="font-mono text-sm font-bold tracking-wider">KARGO</span>
         <span className="text-line">/</span>
         <span className="text-sm font-medium text-muted">{title}</span>
       </div>
@@ -62,7 +63,8 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>
         <span className="hidden text-xs text-muted lg:inline">· {profile.full_name}</span>
-        <button onClick={signOut} className="btn ml-1 px-2.5" aria-label="Sign out"><LogOut size={15} /></button>
+        <ThemeToggle />
+        <button onClick={signOut} className="btn px-2.5" aria-label="Sign out"><LogOut size={15} /></button>
       </nav>
     </header>
   );

@@ -3,6 +3,7 @@
 import { ArrowLeft, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function KargoSignupPage() {
   const [fullName, setFullName] = useState("");
@@ -42,31 +43,34 @@ export default function KargoSignupPage() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-emerald-950/30 via-[#09090b] to-[#09090b]">
+    <main className="min-h-screen flex items-center justify-center p-4">
+      <ThemeToggle />
       <form
         onSubmit={submit}
-        className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 sm:p-8 space-y-4"
+        className="w-full max-w-md rounded-2xl border p-6 sm:p-8 space-y-4"
+        style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}
       >
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider text-white">
-              <ShieldCheck className="text-emerald-400" size={20} /> KARGO
+            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider">
+              <ShieldCheck className="text-emerald-500" size={20} /> KARGO
             </h1>
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200"
+              className="inline-flex items-center gap-1 text-xs hover:opacity-80"
+              style={{ color: "var(--kg-muted)" }}
             >
               <ArrowLeft size={13} /> Back to Sign in
             </Link>
           </div>
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs" style={{ color: "var(--kg-muted)" }}>
             Create New Ecosystem Owner Account (Real Gmail / Outlook / Yahoo / Work Email Required)
           </p>
         </div>
 
         {done ? (
           <div className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
-            <p className="font-medium text-emerald-400">{done}</p>
+            <p className="font-medium text-emerald-500">{done}</p>
             <Link
               href="/"
               className="block w-full text-center py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
@@ -77,9 +81,10 @@ export default function KargoSignupPage() {
         ) : (
           <>
             <label className="block space-y-1">
-              <span className="text-xs uppercase tracking-wider text-zinc-400">Your Full Name</span>
+              <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Your Full Name</span>
               <input
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -87,11 +92,12 @@ export default function KargoSignupPage() {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs uppercase tracking-wider text-zinc-400">
+              <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
                 Real Email (Gmail / Outlook / Yahoo / Work)
               </span>
               <input
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                 type="email"
                 required
                 value={email}
@@ -100,9 +106,10 @@ export default function KargoSignupPage() {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs uppercase tracking-wider text-zinc-400">Password</span>
+              <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Password</span>
               <input
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                 type="password"
                 required
                 minLength={6}
@@ -113,11 +120,12 @@ export default function KargoSignupPage() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-xs uppercase tracking-wider text-zinc-400">
+                <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
                   Main Warehouse / Business
                 </span>
                 <input
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                   required
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
@@ -126,9 +134,10 @@ export default function KargoSignupPage() {
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs uppercase tracking-wider text-zinc-400">City</span>
+                <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>City</span>
                 <input
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                   required
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
@@ -138,7 +147,7 @@ export default function KargoSignupPage() {
             </div>
 
             {error && (
-              <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+              <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">
                 {error}
               </p>
             )}

@@ -4,10 +4,27 @@
 
 :root {
   color-scheme: dark;
+  --kg-bg: #09090b;
+  --kg-panel: #111114;
+  --kg-field: #18181b;
+  --kg-border: #27272a;
+  --kg-ink: #fafafa;
+  --kg-muted: #a1a1aa;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --kg-bg: #f8fafc;
+  --kg-panel: #ffffff;
+  --kg-field: #f1f5f9;
+  --kg-border: #e2e8f0;
+  --kg-ink: #0f172a;
+  --kg-muted: #64748b;
 }
 
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: var(--kg-bg);
+  color: var(--kg-ink);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  transition: background-color 150ms ease, color 150ms ease;
 }

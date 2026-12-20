@@ -13,6 +13,28 @@ from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSign
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+async def _next_employee_code(db: AsyncClient, owner_id: str) -> str:
+    rows = (await db.table("profiles").select("employee_code").eq("owner_id", owner_id).execute()).data
+    nums = []
+    for r in rows:
+        code = (r.get("employee_code") or "").strip()
+        if code.startswith("EMP-") and code[4:].isdigit():
+            nums.append(int(code[4:]))
+    next_num = (max(nums) + 1) if nums else 0
+    return f"EMP-{next_num:04d}"
+
+
+async def _upsert_profile_with_code(db: AsyncClient, row: dict, owner_id: str):
+    code = await _next_employee_code(db, owner_id)
+    try:
+        return await db.table("profiles").upsert({**row, "employee_code": code}).execute()
+    except APIError as e:
+        # Fallback only if global unique constraint profiles_employee_code_key hasn't been dropped yet
+        if e.code == "23505":
+            return await db.table("profiles").upsert(row).execute()
+        raise
+
+
 @router.get("/me", response_model=CurrentUser)
 async def me(user: CurrentUser = Depends(get_current_user)):
     return user
@@ -39,13 +61,13 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
     uid = str(auth_res.user.id)
 
     try:
-        await db.table("profiles").upsert({
+        await _upsert_profile_with_code(db, {
             "id": uid,
             "full_name": body.full_name,
             "role": "owner",
             "warehouse_id": None,
             "owner_id": uid,
-        }).execute()
+        }, uid)
     except APIError as e:
         if e.code == "23503":
             raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
@@ -156,7 +178,7 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
         "owner_id": oid,
     }
     try:
-        res = await db.table("profiles").upsert(row).execute()
+        res = await _upsert_profile_with_code(db, row, oid)
     except APIError as e:
         raise HTTPException(400, f"Could not save staff profile: {e.message}")
     return res.data[0]
@@ -232,13 +254,13 @@ async def accept_invite(token: str, body: InviteAccept, db: AsyncClient = Depend
         raise HTTPException(400, "Could not create account")
     uid = str(auth_res.user.id)
 
-    await db.table("profiles").upsert({
+    await _upsert_profile_with_code(db, {
         "id": uid,
         "full_name": body.full_name,
         "role": inv["role"],
         "warehouse_id": inv["warehouse_id"],
         "owner_id": inv["owner_id"],
-    }).execute()
+    }, str(inv["owner_id"]))
 
     await db.table("staff_invites").update({
         "used_by": uid,
