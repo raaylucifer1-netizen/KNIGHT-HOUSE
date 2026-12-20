@@ -9,7 +9,7 @@ import type { Material } from "@/types/wms";
 interface GeneratedLabel {
   id: string; serial_no: string; quantity: number; hsn_code: string | null; unit_price: number | null;
   sender_name: string | null; receiver_name: string | null; destination: string | null;
-  encrypted_token: string; created_at?: string;
+  encrypted_token: string; label_type?: "IN" | "OUT"; created_at?: string;
   materials: { sku_code: string; name: string; unit: string };
 }
 
@@ -42,14 +42,18 @@ function LabelsDesk() {
   const [receiver, setReceiver] = useState("");
   const [dest, setDest] = useState("");
   const [notes, setNotes] = useState("");
+  const [labelType, setLabelType] = useState<"IN" | "OUT">("IN");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "IN" | "OUT">("ALL");
   const [selectedBatch, setSelectedBatch] = useState<string>("ALL");
 
   const labelBatches = useMemo(() => {
-    const groups: { key: string; ts: number; label: string; items: GeneratedLabel[] }[] = [];
-    for (const item of labels) {
+    const filtered = typeFilter === "ALL" ? labels : labels.filter((l) => (l.label_type ?? "IN") === typeFilter);
+    const groups: { key: string; ts: number; label: string; ltype: "IN" | "OUT"; items: GeneratedLabel[] }[] = [];
+    for (const item of filtered) {
       const ms = item.created_at ? new Date(item.created_at).getTime() : 0;
+      const itemType: "IN" | "OUT" = item.label_type === "OUT" || item.encrypted_token?.startsWith("KNTOUT1:") ? "OUT" : "IN";
       const last = groups[groups.length - 1];
-      if (last && Math.abs(last.ts - ms) <= 2000 && last.items[0]?.materials.name === item.materials.name) {
+      if (last && Math.abs(last.ts - ms) <= 2000 && last.ltype === itemType && last.items[0]?.materials.name === item.materials.name) {
         last.items.push(item);
       } else {
         const formatted = item.created_at
@@ -63,11 +67,11 @@ function LabelsDesk() {
               second: "2-digit",
             })
           : "Unsorted Batch";
-        groups.push({ key: item.id, ts: ms, label: formatted, items: [item] });
+        groups.push({ key: item.id, ts: ms, label: formatted, ltype: itemType, items: [item] });
       }
     }
     return groups;
-  }, [labels]);
+  }, [labels, typeFilter]);
 
   const visibleBatches = selectedBatch === "ALL" ? labelBatches : labelBatches.filter((b) => b.key === selectedBatch);
 
@@ -107,6 +111,7 @@ function LabelsDesk() {
         material_id: matId,
         quantity: Number(boxQty),
         batch_count: Number(batchCount),
+        label_type: labelType,
         hsn_code: hsn.trim() || undefined,
         unit_price: price.trim() === "" ? undefined : Number(price),
         sender_name: sender.trim() || undefined,
@@ -167,6 +172,12 @@ function LabelsDesk() {
               </select>
             </label>
             <label><span className="label">Qty per Box</span><input className="input num" type="number" step="0.01" min="0.01" required value={boxQty} onChange={(e) => setBoxQty(e.target.value)} /></label>
+            <label><span className="label">Label Encryption Type</span>
+              <select className="input" value={labelType} onChange={(e) => setLabelType(e.target.value as "IN" | "OUT")}>
+                <option value="IN">Stock IN (KNTIN1 Encrypted)</option>
+                <option value="OUT">Stock OUT (KNTOUT1 Encrypted)</option>
+              </select>
+            </label>
             <label><span className="label">No. of Unique Boxes (1–50)</span><input className="input num" type="number" min="1" max="50" required value={batchCount} onChange={(e) => setBatchCount(e.target.value)} /></label>
             <label><span className="label">HSN Code</span><input className="input num" value={hsn} onChange={(e) => setHsn(e.target.value)} /></label>
             <label><span className="label">Price (₹)</span><input className="input num" type="number" step="0.01" min="0" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
@@ -182,6 +193,20 @@ function LabelsDesk() {
           </form>
 
           <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
+              <span className="text-xs font-medium text-muted">Type:</span>
+              {(["ALL", "IN", "OUT"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => { setTypeFilter(t); setSelectedBatch("ALL"); }}
+                  className={`btn min-h-[32px] px-2.5 text-xs ${typeFilter === t ? "border-ok text-ok" : "text-muted"}`}
+                >
+                  {t === "ALL" ? "All Types" : t === "IN" ? "Stock IN Only" : "Stock OUT Only"}
+                </button>
+              ))}
+            </div>
+
             {labelBatches.length > 1 && (
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <span className="text-xs font-medium text-muted">Filter Batch:</span>
@@ -214,6 +239,9 @@ function LabelsDesk() {
                       Batch #{selectedBatch === "ALL" ? labelBatches.length - idx : labelBatches.findIndex((b) => b.key === batch.key) !== -1 ? labelBatches.length - labelBatches.findIndex((b) => b.key === batch.key) : 1}
                     </span>
                     <span className="text-muted print:text-black">· {batch.label}</span>
+                    <span className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold print:border-black ${batch.ltype === "OUT" ? "border-out/50 bg-out/10 text-out" : "border-ok/50 bg-ok/10 text-ok"}`}>
+                      STOCK {batch.ltype}
+                    </span>
                     <span className="rounded border border-line bg-field px-2 py-0.5 font-mono text-[11px] print:border-black">
                       {batch.items.length} {batch.items.length === 1 ? "label" : "labels"}
                     </span>
@@ -233,7 +261,12 @@ function LabelsDesk() {
                     <div key={l.id} className="panel flex items-center gap-3 p-3 print:border-black print:bg-white print:text-black">
                       <QrImg text={l.encrypted_token} />
                       <div className="min-w-0 flex-1 space-y-0.5 text-xs">
-                        <p className="num font-bold text-ok print:text-black">{l.serial_no}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="num font-bold text-ok print:text-black">{l.serial_no}</p>
+                          <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold print:border-black ${(l.label_type ?? "IN") === "OUT" ? "border-out/40 text-out" : "border-ok/40 text-ok"}`}>
+                            {l.label_type ?? "IN"}
+                          </span>
+                        </div>
                         <p className="truncate font-semibold">{l.materials.name}</p>
                         <p className="num text-muted print:text-black">Qty: {qty(l.quantity)} {l.materials.unit}{l.unit_price != null ? ` · ₹${qty(l.unit_price)}` : ""}</p>
                         {l.hsn_code && <p className="num text-[11px] text-muted print:text-black">HSN: {l.hsn_code}</p>}

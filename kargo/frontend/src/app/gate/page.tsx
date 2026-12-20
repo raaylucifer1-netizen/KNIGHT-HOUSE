@@ -71,7 +71,8 @@ function GateFloor() {
     setError("");
     setNotice("");
     try {
-      const res = await api.post<DecodedBox>("/api/inward/decode", { code });
+      const expectedType = mode === "box" && (gateAction === "IN" || gateAction === "OUT") ? gateAction : undefined;
+      const res = await api.post<DecodedBox>("/api/inward/decode", { code, expected_type: expectedType });
       if (mode === "box") {
         if (res.kind !== "box" || !res.payload) { setError("Scan a box QR/serial, not a shelf label"); return; }
         setDecoded(res);

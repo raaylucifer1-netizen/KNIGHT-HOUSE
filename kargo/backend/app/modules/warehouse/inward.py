@@ -20,24 +20,39 @@ managers = require_roles(["manager", "owner"])
 supervisors_plus = require_roles(["supervisor", "manager", "owner"])
 
 
-def _fernet() -> Fernet:
+def _fernet_for(kind: str | None = None) -> Fernet:
     s = get_settings()
     secret = s.SUPABASE_JWT_SECRET or s.SUPABASE_SERVICE_ROLE_KEY
-    key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
+    salt = f":STOCK_{kind}" if kind in ("IN", "OUT") else ""
+    key = base64.urlsafe_b64encode(hashlib.sha256((secret + salt).encode()).digest())
     return Fernet(key)
 
 
-def _encrypt_payload(data: dict) -> str:
+def _token_label_type(token: str | None) -> str:
+    if token and token.startswith("KNTOUT1:"):
+        return "OUT"
+    return "IN"
+
+
+def _encrypt_payload(data: dict, label_type: str = "IN") -> str:
+    kind = "OUT" if label_type == "OUT" else "IN"
+    prefix = "KNTOUT1:" if kind == "OUT" else "KNTIN1:"
     raw = json.dumps(data, separators=(",", ":")).encode()
-    return "KNT1:" + _fernet().encrypt(raw).decode()
+    return prefix + _fernet_for(kind).encrypt(raw).decode()
 
 
-def _decrypt_token(token: str) -> dict | None:
-    if not token.startswith("KNT1:"):
+def _decrypt_token(token: str) -> tuple[str, dict] | None:
+    if token.startswith("KNTIN1:"):
+        kind, body = "IN", token[7:]
+    elif token.startswith("KNTOUT1:"):
+        kind, body = "OUT", token[8:]
+    elif token.startswith("KNT1:"):
+        kind, body = None, token[5:]
+    else:
         return None
     try:
-        raw = _fernet().decrypt(token[5:].encode())
-        return json.loads(raw.decode())
+        raw = _fernet_for(kind).decrypt(body.encode())
+        return (kind or "IN"), json.loads(raw.decode())
     except (InvalidToken, ValueError):
         return None
 
@@ -45,10 +60,11 @@ def _decrypt_token(token: str) -> dict | None:
 @router.get("/labels", dependencies=[Depends(managers)])
 async def list_labels(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
-    return (await db.table("serialized_labels")
+    rows = (await db.table("serialized_labels")
             .select("*, materials(sku_code,name,unit)")
             .eq("owner_id", oid)
             .order("created_at", desc=True).limit(100).execute()).data
+    return [{**r, "label_type": r.get("label_type") or _token_label_type(r.get("encrypted_token"))} for r in rows]
 
 
 @router.post("/labels/generate", status_code=201, dependencies=[Depends(managers)])
@@ -62,12 +78,14 @@ async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(
     tz = ZoneInfo(get_settings().TIMEZONE)
     day = datetime.now(tz).strftime("%y%m%d")
 
+    ltype = "OUT" if body.label_type == "OUT" else "IN"
     rows = []
     for _ in range(body.batch_count):
-        sn = f"SN-{day}-{uuid4().hex[:6].upper()}"
+        sn = f"SN-{ltype}-{day}-{uuid4().hex[:6].upper()}"
         payload = {
             "sn": sn,
             "mid": mat["id"],
+            "lt": ltype,
             "sku": mat["sku_code"],
             "name": mat["name"],
             "hsn": body.hsn_code or mat.get("hsn_code") or "",
@@ -83,6 +101,7 @@ async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(
             "serial_no": sn,
             "owner_id": oid,
             "material_id": mat["id"],
+            "label_type": ltype,
             "quantity": float(body.quantity),
             "hsn_code": payload["hsn"] or None,
             "unit_price": payload["price"],
@@ -90,12 +109,20 @@ async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(
             "receiver_name": body.receiver_name,
             "destination": body.destination,
             "notes": body.notes,
-            "encrypted_token": _encrypt_payload({"sn": sn, "mid": mat["id"]}),
+            "encrypted_token": _encrypt_payload({"sn": sn, "mid": mat["id"], "lt": ltype}, ltype),
             "created_by": str(user.id),
         })
 
-    created = (await db.table("serialized_labels").insert(rows).execute()).data
-    return [{**c, "materials": {"sku_code": mat["sku_code"], "name": mat["name"], "unit": mat["unit"]}} for c in created]
+    try:
+        created = (await db.table("serialized_labels").insert(rows).execute()).data
+    except APIError as e:
+        # Fallback if 016_label_type_in_out.sql hasn't been applied yet
+        if "label_type" in str(e):
+            stripped = [{k: v for k, v in r.items() if k != "label_type"} for r in rows]
+            created = (await db.table("serialized_labels").insert(stripped).execute()).data
+        else:
+            raise
+    return [{**c, "label_type": ltype, "materials": {"sku_code": mat["sku_code"], "name": mat["name"], "unit": mat["unit"]}} for c in created]
 
 
 @router.post("/decode")
@@ -110,8 +137,14 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
             raise HTTPException(404, f"Shelf '{shelf_code}' not found")
         return {"kind": "shelf", "shelf": s_res.data[0]}
 
-    dec = _decrypt_token(code)
-    if dec:
+    dec_res = _decrypt_token(code)
+    if dec_res:
+        label_type, dec = dec_res
+        if body.expected_type and label_type != body.expected_type:
+            raise HTTPException(
+                403,
+                f"Encrypted Stock {label_type} label cannot be scanned with Stock {body.expected_type} scanner.",
+            )
         sn = dec.get("sn", "")
         lbl = (await db.table("serialized_labels")
                .select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)")
@@ -123,7 +156,7 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
             l = lbl[0]
             m = l["materials"]
             payload = {
-                "sn": l["serial_no"], "mid": l["material_id"], "sku": m["sku_code"], "name": m["name"],
+                "sn": l["serial_no"], "mid": l["material_id"], "lt": label_type, "sku": m["sku_code"], "name": m["name"],
                 "hsn": l.get("hsn_code") or m.get("hsn_code") or "",
                 "price": l.get("unit_price") or m.get("selling_price") or m.get("mrp") or 0,
                 "qty": l["quantity"], "unit": m["unit"], "from": l.get("sender_name") or "",
@@ -131,11 +164,17 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
             }
         else:
             payload = dec
-        return {"kind": "box", "encrypted": True, "payload": payload, "box": box[0] if box else None}
+        return {"kind": "box", "encrypted": True, "label_type": label_type, "payload": payload, "box": box[0] if box else None}
 
     lbl = (await db.table("serialized_labels").select("*, materials(sku_code,name,unit,hsn_code,mrp,selling_price)").eq("owner_id", oid).eq("serial_no", code).limit(1).execute()).data
     if lbl:
         l = lbl[0]
+        label_type = l.get("label_type") or _token_label_type(l.get("encrypted_token"))
+        if body.expected_type and label_type != body.expected_type:
+            raise HTTPException(
+                403,
+                f"Encrypted Stock {label_type} label cannot be scanned with Stock {body.expected_type} scanner.",
+            )
         m = l["materials"]
         box = (await db.table("stock_boxes")
                .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id")
@@ -143,8 +182,9 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
         return {
             "kind": "box",
             "encrypted": False,
+            "label_type": label_type,
             "payload": {
-                "sn": l["serial_no"], "mid": l["material_id"], "sku": m["sku_code"], "name": m["name"],
+                "sn": l["serial_no"], "mid": l["material_id"], "lt": label_type, "sku": m["sku_code"], "name": m["name"],
                 "hsn": l.get("hsn_code") or m.get("hsn_code") or "", "price": l.get("unit_price") or m.get("selling_price") or m.get("mrp") or 0,
                 "qty": l["quantity"], "unit": m["unit"], "from": l.get("sender_name") or "",
                 "to": l.get("receiver_name") or "", "dest": l.get("destination") or "", "notes": l.get("notes") or "",
@@ -152,7 +192,7 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
             "box": box[0] if box else None,
         }
 
-    raise HTTPException(404, "Unrecognized encrypted QR or serial number")
+    raise HTTPException(404, "Encrypted or unrecognized barcode — cannot be scanned here")
 
 
 @router.get("/shelves")
@@ -182,6 +222,13 @@ async def create_shelf(body: ShelfCreate, user: CurrentUser = Depends(get_curren
 async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     scoped_warehouse(user, body.warehouse_id)
     oid = owner_scope_id(user)
+    if body.gate_action in ("IN", "OUT"):
+        lbl = (await db.table("serialized_labels").select("encrypted_token,label_type")
+               .eq("owner_id", oid).eq("serial_no", body.serial_no.strip()).limit(1).execute()).data
+        if lbl:
+            ltype = lbl[0].get("label_type") or _token_label_type(lbl[0].get("encrypted_token"))
+            if ltype != body.gate_action:
+                raise HTTPException(403, f"Stock {ltype} label cannot be submitted as Stock {body.gate_action}.")
     status = "DAMAGED" if body.gate_action == "DAMAGE" else "PENDING_INSPECTION"
     try:
         return (await db.table("stock_boxes").insert({

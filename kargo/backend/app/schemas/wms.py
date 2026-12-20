@@ -225,6 +225,7 @@ class LabelGenerateInput(Strict):
     material_id: UUID
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     batch_count: int = Field(1, ge=1, le=50)
+    label_type: Literal["IN", "OUT"] = "IN"
     hsn_code: str | None = Field(None, max_length=20)
     unit_price: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     sender_name: str | None = Field(None, max_length=120)
@@ -235,6 +236,7 @@ class LabelGenerateInput(Strict):
 
 class DecodeInput(Strict):
     code: str = Field(min_length=1, max_length=2000)
+    expected_type: Literal["IN", "OUT"] | None = None
 
 
 class GateEntryInput(Strict):
