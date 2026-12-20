@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -31,15 +31,59 @@ def _today_ist() -> date:
     return datetime.now(ZoneInfo(get_settings().TIMEZONE)).date()
 
 
+def _hours_between(check_in: str | None, check_out: str | None) -> float:
+    if not check_in or not check_out:
+        return 0.0
+    try:
+        dt_in = datetime.fromisoformat(check_in.replace("Z", "+00:00"))
+        dt_out = datetime.fromisoformat(check_out.replace("Z", "+00:00"))
+        diff = (dt_out - dt_in).total_seconds()
+        return round(diff / 3600.0, 2) if diff > 0 else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _period_bounds(ref_date: date) -> tuple[str, str, str, str]:
+    week_start = ref_date - timedelta(days=ref_date.weekday())
+    week_end = week_start + timedelta(days=6)
+    month_start = ref_date.replace(day=1)
+    last_day = monthrange(ref_date.year, ref_date.month)[1]
+    month_end = ref_date.replace(day=last_day)
+    return week_start.isoformat(), week_end.isoformat(), month_start.isoformat(), month_end.isoformat()
+
+
 @router.get("/my-status")
 async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
-    today = _today_ist().isoformat()
+    ref_date = _today_ist()
+    today = ref_date.isoformat()
+    w_start, w_end, m_start, m_end = _period_bounds(ref_date)
+    q_start = min(w_start, m_start)
+    q_end = max(w_end, m_end)
+
     cfg_res = await db.table("employee_payroll_config").select("*, shifts(name,start_time,end_time)").eq("user_id", str(user.id)).limit(1).execute()
     logs = (await db.table("attendance_logs")
             .select("*, shifts(name,start_time,end_time)")
             .eq("user_id", str(user.id))
             .order("work_date", desc=True).limit(14).execute()).data
-    today_log = next((l for l in logs if l["work_date"] == today), None)
+    period_logs = (await db.table("attendance_logs")
+                   .select("work_date,check_in_at,check_out_at")
+                   .eq("user_id", str(user.id))
+                   .gte("work_date", q_start)
+                   .lte("work_date", q_end).execute()).data
+
+    enriched_logs = [{**l, "hours": _hours_between(l.get("check_in_at"), l.get("check_out_at"))} for l in logs]
+    today_log = next((l for l in enriched_logs if l["work_date"] == today), None)
+
+    daily_hours = today_log["hours"] if today_log else 0.0
+    weekly_hours = round(sum(
+        _hours_between(l.get("check_in_at"), l.get("check_out_at"))
+        for l in period_logs if w_start <= l["work_date"] <= w_end
+    ), 2)
+    monthly_hours = round(sum(
+        _hours_between(l.get("check_in_at"), l.get("check_out_at"))
+        for l in period_logs if m_start <= l["work_date"] <= m_end
+    ), 2)
+
     slips = (await db.table("salary_payments")
              .select("*")
              .eq("user_id", str(user.id))
@@ -55,8 +99,13 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
         "today": today,
         "employee_code": user.employee_code,
         "today_log": today_log,
+        "hours_summary": {
+            "daily_hours": daily_hours,
+            "weekly_hours": weekly_hours,
+            "monthly_hours": monthly_hours,
+        },
         "config": cfg_res.data[0] if cfg_res.data else None,
-        "recent_logs": logs,
+        "recent_logs": enriched_logs,
         "salary_slips": slips,
         "assigned_swaps": assigned_swaps,
     }
@@ -160,7 +209,11 @@ async def assign_shift(body: ShiftAssignInput, db: AsyncClient = Depends(get_db)
 @router.get("/attendance")
 async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | None = None,
                            user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
-    target_date = (work_date or _today_ist()).isoformat()
+    ref_date = work_date or _today_ist()
+    target_date = ref_date.isoformat()
+    w_start, w_end, m_start, m_end = _period_bounds(ref_date)
+    q_start = min(w_start, m_start)
+    q_end = max(w_end, m_end)
     wh = scoped_warehouse(user, warehouse_id)
     oid = owner_scope_id(user)
 
@@ -171,12 +224,29 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
 
     cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap,shifts(name,start_time,end_time)").execute()).data}
     logs = {l["user_id"]: l for l in (await db.table("attendance_logs").select("*, shifts(name,start_time,end_time)").eq("work_date", target_date).execute()).data}
+    period_logs = (await db.table("attendance_logs")
+                   .select("user_id,work_date,check_in_at,check_out_at")
+                   .gte("work_date", q_start)
+                   .lte("work_date", q_end).execute()).data
+
+    weekly_totals: dict[str, float] = {}
+    monthly_totals: dict[str, float] = {}
+    for pl in period_logs:
+        hrs = _hours_between(pl.get("check_in_at"), pl.get("check_out_at"))
+        if hrs <= 0:
+            continue
+        uid = pl["user_id"]
+        if w_start <= pl["work_date"] <= w_end:
+            weekly_totals[uid] = round(weekly_totals.get(uid, 0.0) + hrs, 2)
+        if m_start <= pl["work_date"] <= m_end:
+            monthly_totals[uid] = round(monthly_totals.get(uid, 0.0) + hrs, 2)
 
     code_map = await owner_employee_code_map(db, owner_scope_id(user))
     rows = []
     for s in staff:
         log = logs.get(s["id"])
         cfg = cfgs.get(s["id"])
+        daily_hrs = _hours_between(log.get("check_in_at"), log.get("check_out_at")) if log else 0.0
         rows.append({
             "user_id": s["id"],
             "employee_code": code_map.get(s["id"], s.get("employee_code")),
@@ -192,6 +262,9 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
             "willing_to_swap": cfg.get("willing_to_swap", False) if cfg else False,
             "check_in_at": log.get("check_in_at") if log else None,
             "check_out_at": log.get("check_out_at") if log else None,
+            "daily_hours": daily_hrs,
+            "weekly_hours": weekly_totals.get(s["id"], 0.0),
+            "monthly_hours": monthly_totals.get(s["id"], 0.0),
             "status": log.get("status") if log else "NOT_MARKED",
             "notes": log.get("notes") if log else None,
         })

@@ -16,9 +16,10 @@ interface Shift {
 interface MyStatus {
   today: string;
   employee_code?: string | null;
-  today_log: { work_date: string; check_in_at: string | null; check_out_at: string | null; status: string; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
+  hours_summary?: { daily_hours: number; weekly_hours: number; monthly_hours: number };
+  today_log: { work_date: string; check_in_at: string | null; check_out_at: string | null; hours?: number; status: string; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
   config: { monthly_salary: number; working_days_per_month: number; willing_to_swap?: boolean; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
-  recent_logs: { id: string; work_date: string; check_in_at: string | null; check_out_at: string | null; status: string; shifts?: { name: string } | null }[];
+  recent_logs: { id: string; work_date: string; check_in_at: string | null; check_out_at: string | null; hours?: number; status: string; shifts?: { name: string } | null }[];
   salary_slips: { id: string; month_key: string; present_days: number; base_salary: number; bonus: number; deductions: number; net_payable: number; status: string }[];
   assigned_swaps?: {
     id: string; work_date: string;
@@ -31,7 +32,16 @@ interface DailyRow {
   user_id: string; employee_code?: string | null; full_name: string; role: string; warehouse_id: string | null; warehouse_name: string;
   assigned_shift?: { name: string; start_time: string; end_time: string } | null;
   worked_shift?: { name: string; start_time: string; end_time: string } | null;
-  shift_id: string | null; check_in_at: string | null; check_out_at: string | null; status: string;
+  shift_id: string | null; check_in_at: string | null; check_out_at: string | null;
+  daily_hours?: number; weekly_hours?: number; monthly_hours?: number; status: string;
+}
+
+function fmtHours(hrs?: number | null) {
+  if (!hrs || hrs <= 0) return "0h 00m";
+  const totalMins = Math.round(hrs * 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
 }
 interface ShiftReq {
   id: string; user_id: string; work_date: string; reason: string | null; status: "PENDING" | "APPROVED" | "REJECTED";
@@ -234,6 +244,12 @@ function HrmsDesk() {
             <KpiCard label="Today Status" value={my.today_log?.status ?? "NOT CHECKED IN"} tone={my.today_log?.status === "PRESENT" ? "text-ok" : "text-warn"} />
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-3">
+            <KpiCard label="Today Working Hours" value={fmtHours(my.hours_summary?.daily_hours)} tone="text-ok" />
+            <KpiCard label="This Week Hours" value={fmtHours(my.hours_summary?.weekly_hours)} tone="text-out" />
+            <KpiCard label="This Month Hours" value={fmtHours(my.hours_summary?.monthly_hours)} />
+          </div>
+
           <div className="panel flex flex-wrap items-center gap-3 p-4">
             <button type="button" className="btn min-h-[48px] border-ok text-ok" disabled={!!my.today_log?.check_in_at} onClick={doCheckIn}>
               <LogIn size={16} /> {my.today_log?.check_in_at ? `In: ${stamp(my.today_log.check_in_at)}` : "Check In Now"}
@@ -285,13 +301,14 @@ function HrmsDesk() {
             <section className="panel overflow-x-auto">
               <div className="border-b border-line px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-muted">Last 14 Days Attendance</div>
               <table className="w-full">
-                <thead><tr>{["Date", "Worked Shift", "In / Out", "Status"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+                <thead><tr>{["Date", "Worked Shift", "In / Out", "Hours", "Status"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
                 <tbody>
                   {my.recent_logs.map((l) => (
                     <tr key={l.id} className="hover:bg-field">
                       <td className="td num">{l.work_date}</td>
                       <td className="td text-xs">{l.shifts?.name ?? "—"}</td>
                       <td className="td num text-xs text-muted">{l.check_in_at ? stamp(l.check_in_at) : "—"} / {l.check_out_at ? stamp(l.check_out_at) : "—"}</td>
+                      <td className="td num text-xs text-ok">{l.hours && l.hours > 0 ? fmtHours(l.hours) : "—"}</td>
                       <td className="td"><span className={`num rounded border px-1.5 py-0.5 text-[11px] ${STATUS_CLS[l.status] ?? ""}`}>{l.status}</span></td>
                     </tr>
                   ))}
@@ -331,21 +348,21 @@ function HrmsDesk() {
             <input type="date" className="input num max-w-[170px]" value={dailyDate} onChange={(e) => setDailyDate(e.target.value)} />
             <select className="input max-w-[150px]" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
               <option value="">All Roles</option>
-              <option value="cashier">Cashier</option>
+              <option value="gate">Gate / Put-away</option>
               <option value="supervisor">Supervisor</option>
               <option value="manager">Manager</option>
               <option value="owner">Owner</option>
             </select>
             {isOwner && (
               <select className="input max-w-[200px]" value={whFilter} onChange={(e) => setWhFilter(e.target.value)}>
-                <option value="">All Stores &amp; Warehouses</option>
+                <option value="">All Warehouses</option>
                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead><tr>{["Emp ID", "Employee", "Role / Site", "Assigned & Worked Shift", "In / Out", "Status", "Mark"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+              <thead><tr>{["Emp ID", "Employee", "Role / Site", "Assigned & Worked Shift", "In / Out", "Hours (D / W / M)", "Status", "Mark"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
               <tbody>
                 {shownDaily.map((r) => (
                   <tr key={r.user_id} className="hover:bg-field">
@@ -357,6 +374,10 @@ function HrmsDesk() {
                       <div className="text-muted">Worked: <span className="text-ok">{r.worked_shift?.name ?? "—"}</span></div>
                     </td>
                     <td className="td num text-xs text-muted">{r.check_in_at ? stamp(r.check_in_at) : "—"} / {r.check_out_at ? stamp(r.check_out_at) : "—"}</td>
+                    <td className="td num text-xs">
+                      <div className="text-ok">D: {fmtHours(r.daily_hours)}</div>
+                      <div className="text-muted">W: {fmtHours(r.weekly_hours)} · M: {fmtHours(r.monthly_hours)}</div>
+                    </td>
                     <td className="td"><span className={`num rounded border px-1.5 py-0.5 text-[11px] ${STATUS_CLS[r.status] ?? ""}`}>{r.status}</span></td>
                     <td className="td">
                       <div className="flex gap-1">
