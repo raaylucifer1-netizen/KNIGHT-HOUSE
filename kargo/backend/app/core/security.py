@@ -39,6 +39,8 @@ def validate_real_email(email: str) -> str:
             socket.getaddrinfo(domain, None)
         except socket.gaierror:
             raise HTTPException(400, f"Email domain '{domain}' could not be verified. Use a real email provider.")
+        except OSError:
+            raise HTTPException(400, f"Email domain '{domain}' could not be verified. Use a real email provider.")
     return clean
 
 

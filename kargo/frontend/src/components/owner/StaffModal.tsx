@@ -71,7 +71,7 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
             </select>
           </label>
           {role !== "owner" && (
-            <label className="sm:col-span-2"><span className="label">Assigned Store / Warehouse</span>
+            <label className="sm:col-span-2"><span className="label">Assigned Warehouse</span>
               <select className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required>
                 {locations.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.location_type ?? "warehouse"})</option>)}
               </select>

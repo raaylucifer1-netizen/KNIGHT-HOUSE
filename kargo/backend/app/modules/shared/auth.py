@@ -155,7 +155,10 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
         "warehouse_id": str(body.warehouse_id) if body.role != "owner" and body.warehouse_id else None,
         "owner_id": oid,
     }
-    res = await db.table("profiles").upsert(row).execute()
+    try:
+        res = await db.table("profiles").upsert(row).execute()
+    except APIError as e:
+        raise HTTPException(400, f"Could not save staff profile: {e.message}")
     return res.data[0]
 
 
