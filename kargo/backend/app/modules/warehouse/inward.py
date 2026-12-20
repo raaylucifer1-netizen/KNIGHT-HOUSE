@@ -421,16 +421,28 @@ async def gate_mine(user: CurrentUser = Depends(get_current_user), db: AsyncClie
             .order("gate_at", desc=True).limit(50).execute()).data
 
 
+async def _attach_label_details(db: AsyncClient, rows: list[dict]) -> list[dict]:
+    sns = [r["serial_no"] for r in rows if r.get("serial_no")]
+    if not sns:
+        return rows
+    lbls = (await db.table("serialized_labels")
+            .select("serial_no,hsn_code,unit_price,sender_name,receiver_name,destination,notes,created_at")
+            .in_("serial_no", sns).execute()).data
+    lmap = {l["serial_no"]: l for l in lbls}
+    return [{**r, "label_info": lmap.get(r.get("serial_no"))} for r in rows]
+
+
 @router.get("/pending-inspection", dependencies=[Depends(supervisors_plus)])
 async def pending_inspection(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     wh_ids = [str(user.warehouse_id)] if user.role != "owner" and user.warehouse_id else await owner_warehouse_ids(db, user)
     if not wh_ids:
         return []
-    return (await db.table("stock_boxes")
-            .select("*, materials(sku_code,name,unit,hsn_code), warehouses(name), warehouse_shelves(shelf_code,zone,rack), gate_user:profiles!stock_boxes_gate_by_fkey(full_name,employee_code)")
+    rows = (await db.table("stock_boxes")
+            .select("*, materials(sku_code,name,unit,hsn_code,barcode,brand,mrp,selling_price,cost_price,gst_rate), warehouses(name), warehouse_shelves(shelf_code,zone,rack), gate_user:profiles!stock_boxes_gate_by_fkey(full_name,employee_code)")
             .in_("warehouse_id", wh_ids)
             .in_("status", ["PENDING_INSPECTION", "DAMAGED", "OUT_PENDING_INSPECTION"])
             .order("gate_at", desc=True).limit(100).execute()).data
+    return await _attach_label_details(db, rows)
 
 
 @router.post("/inspect/{box_id}", dependencies=[Depends(supervisors_plus)])
@@ -520,7 +532,7 @@ async def shelf_stock(warehouse_id: UUID | None = None, user: CurrentUser = Depe
     if not wh_ids:
         return []
     rows = (await db.table("stock_boxes")
-            .select("*, materials(sku_code,name,unit), warehouses(name), "
+            .select("*, materials(sku_code,name,unit,hsn_code,barcode,brand,mrp,selling_price,cost_price,gst_rate), warehouses(name), "
                     "warehouse_shelves(shelf_code,zone,rack), "
                     "putaway_user:profiles!stock_boxes_putaway_by_fkey(full_name,employee_code)")
             .in_("warehouse_id", wh_ids)
@@ -537,4 +549,4 @@ async def shelf_stock(warehouse_id: UUID | None = None, user: CurrentUser = Depe
             picked[(sid, mid)] = round(picked[(sid, mid)] - deduct, 2)
         if qty_val > 0:
             out.append({**r, "quantity": qty_val})
-    return out
+    return await _attach_label_details(db, out)

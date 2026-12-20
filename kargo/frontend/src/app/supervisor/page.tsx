@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, Camera, CheckCircle2, ClipboardCheck, MapPin, Minus, Plus, XCircle } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ClipboardCheck, MapPin, Minus, Plus, X, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
@@ -9,21 +9,36 @@ import SupervisorRecentFeed from "@/components/supervisor/SupervisorRecentFeed";
 import { api, qty, stamp } from "@/lib/api";
 import type { Material, TxnType } from "@/types/wms";
 
+interface MaterialDetail {
+  sku_code: string; name: string; unit: string; hsn_code?: string | null;
+  barcode?: string | null; brand?: string | null; mrp?: number | null;
+  selling_price?: number | null; cost_price?: number | null; gst_rate?: number | null;
+}
+
+interface LabelInfo {
+  serial_no: string; hsn_code?: string | null; unit_price?: number | null;
+  sender_name?: string | null; receiver_name?: string | null; destination?: string | null;
+  notes?: string | null; created_at?: string | null;
+}
+
 interface PendingBox {
   id: string; serial_no: string; quantity: number; damaged_qty: number; gate_action: string;
   status: string; gate_remarks: string | null; gate_at: string;
-  materials: { sku_code: string; name: string; unit: string; hsn_code?: string | null };
+  materials: MaterialDetail;
   warehouses: { name: string };
   warehouse_shelves?: { shelf_code: string; zone?: string | null; rack?: string | null } | null;
   gate_user?: { full_name: string; employee_code?: string | null };
+  label_info?: LabelInfo | null;
 }
 
 interface ShelfBox {
-  id: string; serial_no: string; quantity: number; putaway_at: string;
-  materials: { sku_code: string; name: string; unit: string };
+  id: string; serial_no: string; quantity: number; putaway_at: string; gate_action?: string; status?: string;
+  gate_remarks?: string | null; gate_at?: string;
+  materials: MaterialDetail;
   warehouses: { name: string };
   warehouse_shelves?: { shelf_code: string; zone?: string | null; rack?: string | null } | null;
   putaway_user?: { full_name: string; employee_code?: string | null };
+  label_info?: LabelInfo | null;
 }
 
 const ACTIONS = [
@@ -42,6 +57,7 @@ function SupervisorDesk() {
   const [initialMat, setInitialMat] = useState<Material | null>(null);
   const [scanning, setScanning] = useState(false);
   const [lookupCode, setLookupCode] = useState<string | null>(null);
+  const [selectedBox, setSelectedBox] = useState<((PendingBox | ShelfBox) & { isPending?: boolean }) | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -107,13 +123,17 @@ function SupervisorDesk() {
                 <tr key={b.id} className="hover:bg-field">
                   <td className="td num text-xs text-muted">{stamp(b.gate_at)}</td>
                   <td className="td num text-xs font-semibold">
-                    <span className={b.gate_action === "OUT" ? "text-out" : "text-ok"}>{b.serial_no}</span>
+                    <button type="button" onClick={() => setSelectedBox({ ...b, isPending: true })} className="hover:underline text-left">
+                      <span className={b.gate_action === "OUT" ? "text-out" : "text-ok"}>{b.serial_no}</span>
+                    </button>
                     <span className={`ml-1.5 rounded border px-1 py-0.5 text-[10px] ${b.gate_action === "OUT" ? "border-out/40 text-out" : "border-ok/40 text-ok"}`}>
                       {b.gate_action}
                     </span>
                   </td>
                   <td className="td">
-                    <span className="num text-xs text-muted">{b.materials.sku_code}</span> {b.materials.name}
+                    <button type="button" onClick={() => setSelectedBox({ ...b, isPending: true })} className="hover:underline text-left">
+                      <span className="num text-xs text-muted">{b.materials.sku_code}</span> {b.materials.name}
+                    </button>
                     {b.warehouse_shelves?.shelf_code && <span className="ml-2 num text-xs text-out">Shelf: {b.warehouse_shelves.shelf_code}</span>}
                   </td>
                   <td className="td num">{qty(b.quantity)} {b.materials.unit}{b.damaged_qty > 0 ? <span className="text-crit"> ({qty(b.damaged_qty)} dmg)</span> : ""}</td>
@@ -151,8 +171,16 @@ function SupervisorDesk() {
                 <tr key={s.id} className="hover:bg-field">
                   <td className="td num font-bold text-ok">{s.warehouse_shelves?.shelf_code ?? "—"}</td>
                   <td className="td text-xs text-muted">{[s.warehouse_shelves?.zone, s.warehouse_shelves?.rack].filter(Boolean).join(" · ") || "—"}</td>
-                  <td className="td num text-xs">{s.serial_no}</td>
-                  <td className="td"><span className="num text-xs text-muted">{s.materials.sku_code}</span> {s.materials.name}</td>
+                  <td className="td num text-xs">
+                    <button type="button" onClick={() => setSelectedBox({ ...s, isPending: false })} className="text-ok hover:underline">
+                      {s.serial_no}
+                    </button>
+                  </td>
+                  <td className="td">
+                    <button type="button" onClick={() => setSelectedBox({ ...s, isPending: false })} className="hover:underline text-left">
+                      <span className="num text-xs text-muted">{s.materials.sku_code}</span> {s.materials.name}
+                    </button>
+                  </td>
                   <td className="td num">{qty(s.quantity)} {s.materials.unit}</td>
                   <td className="td text-xs">{s.putaway_user?.employee_code ?? ""} {s.putaway_user?.full_name}</td>
                   <td className="td num text-xs text-muted">{stamp(s.putaway_at)}</td>
@@ -199,6 +227,60 @@ function SupervisorDesk() {
           onClose={() => setLookupCode(null)}
           onAction={(type, mat) => { setLookupCode(null); setInitialMat(mat); setOpen(type); }}
         />
+      )}
+      {selectedBox && (
+        <div className="fixed inset-0 z-30 grid place-items-center bg-black/70 p-4" onClick={() => setSelectedBox(null)}>
+          <div className="panel max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <p className="num text-xs font-bold text-ok">{selectedBox.serial_no}</p>
+                <h2 className="text-lg font-bold">{selectedBox.materials.name}</h2>
+                <p className="num text-xs text-muted">SKU: {selectedBox.materials.sku_code}{selectedBox.materials.brand ? ` · ${selectedBox.materials.brand}` : ""}</p>
+              </div>
+              <button type="button" className="btn px-2.5" onClick={() => setSelectedBox(null)} aria-label="Close"><X size={16} /></button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-field p-3 text-xs">
+              <div><span className="text-muted">Action / Status:</span><p className="num font-semibold">{selectedBox.gate_action ?? "IN"} · {selectedBox.status ?? "SHELVED"}</p></div>
+              <div><span className="text-muted">Quantity:</span><p className="num font-semibold">{qty(selectedBox.quantity)} {selectedBox.materials.unit}{"damaged_qty" in selectedBox && selectedBox.damaged_qty > 0 ? ` (${qty(selectedBox.damaged_qty)} dmg)` : ""}</p></div>
+              <div><span className="text-muted">HSN Code:</span><p className="num">{selectedBox.label_info?.hsn_code || selectedBox.materials.hsn_code || "—"}</p></div>
+              <div><span className="text-muted">Barcode:</span><p className="num">{selectedBox.materials.barcode || "—"}</p></div>
+              <div><span className="text-muted">MRP / Selling / Cost:</span><p className="num">₹{qty(selectedBox.materials.mrp ?? 0)} / ₹{qty(selectedBox.materials.selling_price ?? 0)} / ₹{qty(selectedBox.materials.cost_price ?? 0)}</p></div>
+              <div><span className="text-muted">GST Rate / Label Price:</span><p className="num">{selectedBox.materials.gst_rate ?? 0}% · ₹{qty(selectedBox.label_info?.unit_price ?? 0)}</p></div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-field p-3 text-xs">
+              <div><span className="text-muted">Warehouse:</span><p className="font-medium">{selectedBox.warehouses?.name || "—"}</p></div>
+              <div><span className="text-muted">Shelf Location:</span><p className="num font-semibold text-ok">{selectedBox.warehouse_shelves ? `${selectedBox.warehouse_shelves.shelf_code}${selectedBox.warehouse_shelves.zone ? ` (${selectedBox.warehouse_shelves.zone})` : ""}` : "—"}</p></div>
+              <div><span className="text-muted">Sender (From):</span><p>{selectedBox.label_info?.sender_name || "—"}</p></div>
+              <div><span className="text-muted">Receiver / Dest:</span><p>{[selectedBox.label_info?.receiver_name, selectedBox.label_info?.destination].filter(Boolean).join(" → ") || "—"}</p></div>
+              <div><span className="text-muted">Staff:</span><p>{"gate_user" in selectedBox && selectedBox.gate_user ? `${selectedBox.gate_user.employee_code ?? ""} ${selectedBox.gate_user.full_name}` : "putaway_user" in selectedBox && selectedBox.putaway_user ? `${selectedBox.putaway_user.employee_code ?? ""} ${selectedBox.putaway_user.full_name}` : "—"}</p></div>
+              <div><span className="text-muted">Recorded At:</span><p className="num">{stamp(("gate_at" in selectedBox ? selectedBox.gate_at : undefined) || ("putaway_at" in selectedBox ? selectedBox.putaway_at : undefined) || "")}</p></div>
+              {(selectedBox.gate_remarks || selectedBox.label_info?.notes) && (
+                <div className="col-span-2"><span className="text-muted">Remarks / Notes:</span><p>{[selectedBox.gate_remarks, selectedBox.label_info?.notes].filter(Boolean).join(" · ")}</p></div>
+              )}
+            </div>
+
+            {selectedBox.isPending && (
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  className={`btn flex-1 ${selectedBox.gate_action === "OUT" ? "border-out text-out" : "border-ok text-ok"}`}
+                  onClick={() => { const b = selectedBox; setSelectedBox(null); inspect(b.id, "APPROVE", b.gate_action); }}
+                >
+                  <CheckCircle2 size={15} /> {selectedBox.gate_action === "OUT" ? "Approve for Gate OUT" : "Approve & Stock IN"}
+                </button>
+                <button
+                  type="button"
+                  className="btn border-crit/50 text-crit"
+                  onClick={() => { const b = selectedBox; setSelectedBox(null); inspect(b.id, "REJECT", b.gate_action); }}
+                >
+                  <XCircle size={15} /> Reject
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
