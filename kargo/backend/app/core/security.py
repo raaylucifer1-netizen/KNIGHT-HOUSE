@@ -12,6 +12,7 @@ from supabase import AsyncClient
 
 from .config import get_settings
 from .database import get_db
+from .plans import get_owner_subscription
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -51,6 +52,11 @@ class CurrentUser(BaseModel):
     warehouse_id: UUID | None = None
     owner_id: UUID | None = None
     employee_code: str | None = None
+    subscription_tier: str = "tier_4"
+    features: dict[str, bool] = {}
+    seat_limit: int | None = None
+    warehouse_limit: int | None = None
+    labels_daily_limit: int | None = None
 
 
 @lru_cache
@@ -97,9 +103,26 @@ async def get_current_user(
         raise HTTPException(403, "No profile assigned to this account")
     row = res.data[0]
     oid = str(row.get("owner_id") or row["id"])
-    code_map = await owner_employee_code_map(db, oid)
+    code_map, sub = await asyncio.gather(
+        owner_employee_code_map(db, oid),
+        get_owner_subscription(db, oid),
+    )
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
+    row["subscription_tier"] = sub["tier"]
+    row["features"] = sub["features"]
+    row["seat_limit"] = sub["seat_limit"]
+    row["warehouse_limit"] = sub["warehouse_limit"]
+    row["labels_daily_limit"] = sub["labels_daily_limit"]
     return CurrentUser(**row)
+
+
+def require_feature(feature_key: str, min_tier_label: str):
+    async def dependency(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if not user.features.get(feature_key, False):
+            raise HTTPException(403, f"Upgrade to {min_tier_label} to unlock this feature.")
+        return user
+
+    return dependency
 
 
 def require_roles(roles: list[str]):

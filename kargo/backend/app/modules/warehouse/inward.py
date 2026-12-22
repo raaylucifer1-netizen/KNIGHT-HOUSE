@@ -12,12 +12,13 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
-from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, OutPickInput, PutawayInput, ShelfCreate
 
 router = APIRouter(prefix="/api/inward", tags=["inward"])
 managers = require_roles(["manager", "owner"])
 supervisors_plus = require_roles(["supervisor", "manager", "owner"])
+supervisor_tier = require_feature("feat_supervisor_inspection", "Tier 2 (Growth)")
 
 
 def _fernet_for(kind: str | None = None) -> Fernet:
@@ -71,11 +72,16 @@ async def list_labels(user: CurrentUser = Depends(get_current_user), db: AsyncCl
 async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(get_current_user),
                           db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
+    tz = ZoneInfo(get_settings().TIMEZONE)
+    if user.labels_daily_limit is not None:
+        today_start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+        todays = (await db.table("serialized_labels").select("id").eq("owner_id", oid).gte("created_at", today_start).execute()).data
+        if len(todays) + body.batch_count > user.labels_daily_limit:
+            raise HTTPException(403, f"Daily label limit ({user.labels_daily_limit}/day) reached for your plan. Upgrade to generate more labels.")
     m_res = await db.table("materials").select("*").eq("id", str(body.material_id)).eq("owner_id", oid).limit(1).execute()
     if not m_res.data:
         raise HTTPException(404, "Material not found")
     mat = m_res.data[0]
-    tz = ZoneInfo(get_settings().TIMEZONE)
     day = datetime.now(tz).strftime("%y%m%d")
 
     ltype = "OUT" if body.label_type == "OUT" else "IN"
@@ -152,7 +158,7 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
         box = (await db.table("stock_boxes")
                .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id,warehouse_shelves(shelf_code,zone,rack)")
                .eq("serial_no", sn).limit(1).execute()).data
-        if body.expected_type == "OUT" and body.stage == "gate":
+        if body.expected_type == "OUT" and body.stage == "gate" and user.features.get("feat_supervisor_inspection", True):
             if not box:
                 raise HTTPException(403, "Rejected: Material has not been picked/scanned from a warehouse shelf yet.")
             st = box[0]["status"]
@@ -191,7 +197,7 @@ async def decode_scan(body: DecodeInput, user: CurrentUser = Depends(get_current
         box = (await db.table("stock_boxes")
                .select("id,status,gate_action,quantity,damaged_qty,gate_remarks,inspection_remarks,warehouse_id,shelf_id,warehouse_shelves(shelf_code,zone,rack)")
                .eq("serial_no", code).limit(1).execute()).data
-        if body.expected_type == "OUT" and body.stage == "gate":
+        if body.expected_type == "OUT" and body.stage == "gate" and user.features.get("feat_supervisor_inspection", True):
             if not box:
                 raise HTTPException(403, "Rejected: Material has not been picked/scanned from a warehouse shelf yet.")
             st = box[0]["status"]
@@ -259,7 +265,7 @@ async def _picked_out_by_shelf_mat(db: AsyncClient, wh_ids: list[str], material_
     return totals
 
 
-@router.get("/shelf-locations")
+@router.get("/shelf-locations", dependencies=[Depends(supervisor_tier)])
 async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | None = None,
                                        user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """Prior shelf history for a SKU/HSN so Level 1 knows which shelf to pick from."""
@@ -299,7 +305,7 @@ async def shelf_locations_for_material(material_id: UUID, warehouse_id: UUID | N
     return result
 
 
-@router.post("/out-pick", status_code=201)
+@router.post("/out-pick", status_code=201, dependencies=[Depends(supervisor_tier)])
 async def out_pick(body: OutPickInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """Stage 1 of Stock OUT: Level 1 worker picks from shelf (scans KNTOUT1 box + LOC shelf) -> sends to Supervisor."""
     scoped_warehouse(user, body.warehouse_id)
@@ -361,7 +367,31 @@ async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_curre
             if ltype != body.gate_action:
                 raise HTTPException(403, f"Stock {ltype} label cannot be submitted as Stock {body.gate_action}.")
 
-    if body.gate_action == "OUT":
+    if not user.features.get("feat_supervisor_inspection", True):
+        # Tier 1 Direct Gate Mode: no Supervisor inspection required — post IN/OUT directly to stock_ledger
+        if body.gate_action in ("IN", "OUT"):
+            await db.table("stock_ledger").insert({
+                "warehouse_id": str(body.warehouse_id),
+                "material_id": str(body.material_id),
+                "txn_type": body.gate_action,
+                "quantity": float(body.quantity),
+                "challan_no": sn,
+                "remarks": body.remarks or f"Tier 1 Direct Gate {body.gate_action} ({sn})",
+                "created_by": str(user.id),
+            }).execute()
+        row = {
+            "serial_no": sn,
+            "owner_id": oid,
+            "warehouse_id": str(body.warehouse_id),
+            "material_id": str(body.material_id),
+            "quantity": float(body.quantity),
+            "damaged_qty": float(body.damaged_qty),
+            "gate_action": body.gate_action,
+            "status": "DAMAGED" if body.gate_action == "DAMAGE" else "INSPECTED_APPROVED",
+            "gate_remarks": body.remarks,
+            "gate_by": str(user.id),
+        }
+    elif body.gate_action == "OUT":
         existing = (await db.table("stock_boxes").select("*").eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
         if not existing:
             raise HTTPException(403, "Rejected: Material must be picked from a shelf and approved by Supervisor before Gate OUT.")
@@ -432,7 +462,7 @@ async def _attach_label_details(db: AsyncClient, rows: list[dict]) -> list[dict]
     return [{**r, "label_info": lmap.get(r.get("serial_no"))} for r in rows]
 
 
-@router.get("/pending-inspection", dependencies=[Depends(supervisors_plus)])
+@router.get("/pending-inspection", dependencies=[Depends(supervisors_plus), Depends(supervisor_tier)])
 async def pending_inspection(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     wh_ids = [str(user.warehouse_id)] if user.role != "owner" and user.warehouse_id else await owner_warehouse_ids(db, user)
     if not wh_ids:
@@ -445,7 +475,7 @@ async def pending_inspection(user: CurrentUser = Depends(get_current_user), db: 
     return await _attach_label_details(db, rows)
 
 
-@router.post("/inspect/{box_id}", dependencies=[Depends(supervisors_plus)])
+@router.post("/inspect/{box_id}", dependencies=[Depends(supervisors_plus), Depends(supervisor_tier)])
 async def inspect_box(box_id: UUID, body: InspectBoxInput, user: CurrentUser = Depends(get_current_user),
                       db: AsyncClient = Depends(get_db)):
     res = await db.table("stock_boxes").select("*").eq("id", str(box_id)).limit(1).execute()
@@ -483,7 +513,7 @@ async def inspect_box(box_id: UUID, body: InspectBoxInput, user: CurrentUser = D
     }).eq("id", str(box_id)).execute()).data[0]
 
 
-@router.get("/ready-for-putaway")
+@router.get("/ready-for-putaway", dependencies=[Depends(supervisor_tier)])
 async def ready_for_putaway(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     wh_ids = [str(user.warehouse_id)] if user.role != "owner" and user.warehouse_id else await owner_warehouse_ids(db, user)
     if not wh_ids:
@@ -495,7 +525,7 @@ async def ready_for_putaway(user: CurrentUser = Depends(get_current_user), db: A
             .order("inspected_at", desc=True).limit(50).execute()).data
 
 
-@router.post("/putaway")
+@router.post("/putaway", dependencies=[Depends(supervisor_tier)])
 async def putaway_box(body: PutawayInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     sn = body.serial_no.strip()
     sc = body.shelf_code.strip()
@@ -523,7 +553,7 @@ async def putaway_box(body: PutawayInput, user: CurrentUser = Depends(get_curren
     }).eq("id", box["id"]).execute()).data[0]
 
 
-@router.get("/shelf-stock", dependencies=[Depends(supervisors_plus)])
+@router.get("/shelf-stock", dependencies=[Depends(supervisors_plus), Depends(supervisor_tier)])
 async def shelf_stock(warehouse_id: UUID | None = None, user: CurrentUser = Depends(get_current_user),
                       db: AsyncClient = Depends(get_db)):
     """Visible ONLY to Level 2 (Supervisor) and above."""

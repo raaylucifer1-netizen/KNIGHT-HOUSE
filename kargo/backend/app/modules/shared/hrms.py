@@ -9,7 +9,7 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
-from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, owner_scope_id, require_roles, scoped_warehouse
+from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, owner_scope_id, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import (
     AttendanceMark,
     PayrollConfigUpdate,
@@ -22,6 +22,9 @@ from ...schemas.wms import (
 )
 
 router = APIRouter(prefix="/api/hrms", tags=["hrms"])
+hrms_basic = require_feature("feat_hrms_attendance", "Tier 2 (Growth)")
+hrms_swaps = require_feature("feat_hrms_swaps", "Tier 3 (Operations Pro)")
+hrms_payroll = require_feature("feat_hrms_payroll", "Tier 3 (Operations Pro)")
 managers = require_roles(["manager", "owner"])
 supervisors_plus = require_roles(["supervisor", "manager", "owner"])
 owners = require_roles(["owner"])
@@ -52,7 +55,7 @@ def _period_bounds(ref_date: date) -> tuple[str, str, str, str]:
     return week_start.isoformat(), week_end.isoformat(), month_start.isoformat(), month_end.isoformat()
 
 
-@router.get("/my-status")
+@router.get("/my-status", dependencies=[Depends(hrms_basic)])
 async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     ref_date = _today_ist()
     today = ref_date.isoformat()
@@ -111,7 +114,7 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
     }
 
 
-@router.post("/willing-to-swap")
+@router.post("/willing-to-swap", dependencies=[Depends(hrms_swaps)])
 async def set_willing_to_swap(body: WillingToggleInput, user: CurrentUser = Depends(get_current_user),
                               db: AsyncClient = Depends(get_db)):
     return (await db.table("employee_payroll_config").upsert({
@@ -121,7 +124,7 @@ async def set_willing_to_swap(body: WillingToggleInput, user: CurrentUser = Depe
     }, on_conflict="user_id").execute()).data[0]
 
 
-@router.post("/check-in")
+@router.post("/check-in", dependencies=[Depends(hrms_basic)])
 async def check_in(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     today = _today_ist().isoformat()
     existing = (await db.table("attendance_logs").select("*").eq("user_id", str(user.id)).eq("work_date", today).limit(1).execute()).data
@@ -143,7 +146,7 @@ async def check_in(user: CurrentUser = Depends(get_current_user), db: AsyncClien
     return (await db.table("attendance_logs").upsert(payload, on_conflict="user_id,work_date").execute()).data[0]
 
 
-@router.post("/check-out")
+@router.post("/check-out", dependencies=[Depends(hrms_basic)])
 async def check_out(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     today = _today_ist().isoformat()
     existing = (await db.table("attendance_logs").select("*").eq("user_id", str(user.id)).eq("work_date", today).limit(1).execute()).data
@@ -155,7 +158,7 @@ async def check_out(user: CurrentUser = Depends(get_current_user), db: AsyncClie
     return (await db.table("attendance_logs").update({"check_out_at": now_iso}).eq("id", existing[0]["id"]).execute()).data[0]
 
 
-@router.get("/shifts")
+@router.get("/shifts", dependencies=[Depends(hrms_basic)])
 async def list_shifts(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
     shifts = (await db.table("shifts").select("*, warehouses(name)").or_(f"owner_id.is.null,owner_id.eq.{oid}").order("start_time").execute()).data
@@ -176,7 +179,7 @@ async def list_shifts(user: CurrentUser = Depends(get_current_user), db: AsyncCl
     return [{**s, "assigned_employees": by_shift.get(s["id"], [])} for s in shifts]
 
 
-@router.post("/shifts", status_code=201)
+@router.post("/shifts", status_code=201, dependencies=[Depends(hrms_basic)])
 async def create_shift(body: ShiftCreate, user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
     try:
@@ -187,7 +190,7 @@ async def create_shift(body: ShiftCreate, user: CurrentUser = Depends(managers),
         raise
 
 
-@router.delete("/shifts/{shift_id}", status_code=204, dependencies=[Depends(managers)])
+@router.delete("/shifts/{shift_id}", status_code=204, dependencies=[Depends(managers), Depends(hrms_basic)])
 async def delete_shift(shift_id: UUID, db: AsyncClient = Depends(get_db)):
     sid = str(shift_id)
     await db.table("employee_payroll_config").update({"shift_id": None}).eq("shift_id", sid).execute()
@@ -197,7 +200,7 @@ async def delete_shift(shift_id: UUID, db: AsyncClient = Depends(get_db)):
         raise HTTPException(404, "Shift not found")
 
 
-@router.post("/shifts/assign", dependencies=[Depends(managers)])
+@router.post("/shifts/assign", dependencies=[Depends(managers), Depends(hrms_basic)])
 async def assign_shift(body: ShiftAssignInput, db: AsyncClient = Depends(get_db)):
     return (await db.table("employee_payroll_config").upsert({
         "user_id": str(body.user_id),
@@ -206,7 +209,7 @@ async def assign_shift(body: ShiftAssignInput, db: AsyncClient = Depends(get_db)
     }, on_conflict="user_id").execute()).data[0]
 
 
-@router.get("/attendance")
+@router.get("/attendance", dependencies=[Depends(hrms_basic)])
 async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | None = None,
                            user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
     ref_date = work_date or _today_ist()
@@ -275,7 +278,7 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
     return {"work_date": target_date, "items": rows}
 
 
-@router.post("/attendance/mark")
+@router.post("/attendance/mark", dependencies=[Depends(hrms_basic)])
 async def mark_attendance(body: AttendanceMark, user: CurrentUser = Depends(managers), db: AsyncClient = Depends(get_db)):
     prof = (await db.table("profiles").select("id,warehouse_id").eq("id", str(body.user_id)).limit(1).execute()).data
     if not prof:
@@ -295,7 +298,7 @@ async def mark_attendance(body: AttendanceMark, user: CurrentUser = Depends(mana
     return (await db.table("attendance_logs").upsert(payload, on_conflict="user_id,work_date").execute()).data[0]
 
 
-@router.get("/shift-requests")
+@router.get("/shift-requests", dependencies=[Depends(hrms_swaps)])
 async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     q = (db.table("shift_requests")
          .select("*, requester:profiles!shift_requests_user_id_fkey(id,full_name,role,employee_code), "
@@ -329,7 +332,7 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
     return {"items": reqs, "candidates": candidates}
 
 
-@router.post("/shift-requests", status_code=201)
+@router.post("/shift-requests", status_code=201, dependencies=[Depends(hrms_swaps)])
 async def create_shift_request(body: ShiftRequestCreate, user: CurrentUser = Depends(get_current_user),
                                db: AsyncClient = Depends(get_db)):
     cfg = (await db.table("employee_payroll_config").select("shift_id").eq("user_id", str(user.id)).limit(1).execute()).data
@@ -345,7 +348,7 @@ async def create_shift_request(body: ShiftRequestCreate, user: CurrentUser = Dep
     }).execute()).data[0]
 
 
-@router.post("/shift-requests/{req_id}/resolve")
+@router.post("/shift-requests/{req_id}/resolve", dependencies=[Depends(hrms_swaps)])
 async def resolve_shift_request(req_id: UUID, body: ShiftRequestResolve,
                                 user: CurrentUser = Depends(managers),
                                 db: AsyncClient = Depends(get_db)):
@@ -413,7 +416,7 @@ def _month_bounds(month_key: str) -> tuple[str, str]:
     return f"{y:04d}-{m:02d}-01", f"{y:04d}-{m:02d}-{last_day:02d}"
 
 
-@router.get("/salary")
+@router.get("/salary", dependencies=[Depends(hrms_payroll)])
 async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
                        warehouse_id: UUID | None = None,
                        user: CurrentUser = Depends(owners),
@@ -472,7 +475,7 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
     return {"month_key": month_key, "items": rows}
 
 
-@router.put("/salary/config/{user_id}", dependencies=[Depends(owners)])
+@router.put("/salary/config/{user_id}", dependencies=[Depends(owners), Depends(hrms_payroll)])
 async def update_payroll_config(user_id: UUID, body: PayrollConfigUpdate, db: AsyncClient = Depends(get_db)):
     payload = {
         "user_id": str(user_id),
@@ -484,7 +487,7 @@ async def update_payroll_config(user_id: UUID, body: PayrollConfigUpdate, db: As
     return (await db.table("employee_payroll_config").upsert(payload, on_conflict="user_id").execute()).data[0]
 
 
-@router.post("/salary/pay")
+@router.post("/salary/pay", dependencies=[Depends(hrms_payroll)])
 async def pay_salary(body: SalaryPayInput, user: CurrentUser = Depends(owners), db: AsyncClient = Depends(get_db)):
     start_d, end_d = _month_bounds(body.month_key)
     cfg_res = (await db.table("employee_payroll_config").select("*").eq("user_id", str(body.user_id)).limit(1).execute()).data

@@ -11,6 +11,7 @@ export default function KargoSignupPage() {
   const [password, setPassword] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
+  const [tier, setTier] = useState("tier_1");
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,6 +30,7 @@ export default function KargoSignupPage() {
           password,
           business_name: businessName,
           location,
+          tier,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -145,6 +147,21 @@ export default function KargoSignupPage() {
                 />
               </label>
             </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Subscription Plan</span>
+              <select
+                className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
+                value={tier}
+                onChange={(e) => setTier(e.target.value)}
+              >
+                <option value="tier_1">Tier 1: Micro / Starter (₹499/mo · 5 seats · Gate IN/OUT)</option>
+                <option value="tier_2">Tier 2: Growth (₹1,299/mo · 15 seats · +Supervisor &amp; Basic HRMS)</option>
+                <option value="tier_3">Tier 3: Operations Pro (₹2,499/mo · 40 seats · +Manager &amp; 30-Day Payroll)</option>
+                <option value="tier_4">Tier 4: Enterprise Suite (₹4,499/mo · Unlimited · Full Automation)</option>
+              </select>
+            </label>
 
             {error && (
               <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">

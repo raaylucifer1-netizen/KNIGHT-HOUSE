@@ -35,6 +35,7 @@ interface MyActivityRow {
 function GateFloor() {
   const { profile, warehouses } = useSession();
   const whId = profile.warehouse_id ?? warehouses[0]?.id ?? "";
+  const hasInspection = profile.features?.feat_supervisor_inspection !== false;
 
   const [scanMode, setScanMode] = useState<"box" | "putaway_box" | "putaway_shelf" | "out_pick_box" | "out_pick_shelf" | null>(null);
   const [decoded, setDecoded] = useState<DecodedBox | null>(null);
@@ -251,12 +252,20 @@ function GateFloor() {
         <button type="button" onClick={() => startGateAction("DAMAGE")} className="btn min-h-[68px] border-2 border-crit text-base text-crit">
           <AlertTriangle size={20} /> Report Damage
         </button>
-        <button type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
-          <MapPin size={20} /> Shelf Put-Away (IN)
-        </button>
-        <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[56px] border-2 border-out/70 text-base text-out">
-          <MapPin size={20} /> Shelf Pick for Stock OUT (Step 1)
-        </button>
+        {hasInspection ? (
+          <>
+            <button type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
+              <MapPin size={20} /> Shelf Put-Away (IN)
+            </button>
+            <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[56px] border-2 border-out/70 text-base text-out">
+              <MapPin size={20} /> Shelf Pick for Stock OUT (Step 1)
+            </button>
+          </>
+        ) : (
+          <div className="panel flex items-center justify-center p-3 text-center text-xs text-muted">
+            Tier 1 Direct Gate Mode — Stock IN/OUT posts directly
+          </div>
+        )}
       </div>
 
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}

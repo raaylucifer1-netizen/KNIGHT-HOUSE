@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRightLeft, CalendarCheck, CheckCircle2, Clock, IndianRupee, LogIn, LogOut, Plus, Trash2, XCircle } from "lucide-react";
+import { ArrowRightLeft, CalendarCheck, CheckCircle2, Clock, IndianRupee, Lock, LogIn, LogOut, Plus, Trash2, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
 import KpiCard from "@/components/ui/KpiCard";
@@ -69,6 +69,9 @@ function HrmsDesk() {
   const { profile, warehouses } = useSession();
   const isManager = profile.role === "manager" || profile.role === "owner";
   const isOwner = profile.role === "owner";
+  const hasHrms = profile.features?.feat_hrms_attendance !== false;
+  const hasSwaps = profile.features?.feat_hrms_swaps !== false;
+  const hasPayroll = profile.features?.feat_hrms_payroll !== false;
 
   const [tab, setTab] = useState<HrmsTab>("my");
   const [my, setMy] = useState<MyStatus | null>(null);
@@ -98,29 +101,32 @@ function HrmsDesk() {
   const [error, setError] = useState("");
 
   const loadMy = useCallback(() => {
+    if (!hasHrms) return;
     api.get<MyStatus>("/api/hrms/my-status").then(setMy).catch((e) => setError(e.message));
-  }, []);
+  }, [hasHrms]);
   const loadShifts = useCallback(() => {
+    if (!hasHrms) return;
     api.get<Shift[]>("/api/hrms/shifts").then((s) => {
       setShifts(s);
       if (!reqToShift && s.length) setReqToShift(s[0].id);
       if (!assignShiftId && s.length) setAssignShiftId(s[0].id);
     }).catch(() => {});
-  }, [reqToShift, assignShiftId]);
+  }, [hasHrms, reqToShift, assignShiftId]);
   const loadDaily = useCallback(() => {
-    if (!isManager) return;
+    if (!isManager || !hasHrms) return;
     api.get<{ items: DailyRow[] }>(`/api/hrms/attendance${query({ work_date: dailyDate, warehouse_id: whFilter || undefined })}`)
       .then((r) => setDaily(r.items)).catch((e) => setError(e.message));
-  }, [isManager, dailyDate, whFilter]);
+  }, [isManager, hasHrms, dailyDate, whFilter]);
   const loadRequests = useCallback(() => {
+    if (!hasSwaps) return;
     api.get<{ items: ShiftReq[]; candidates: Candidate[] }>("/api/hrms/shift-requests")
       .then((r) => { setRequests(r.items); setCandidates(r.candidates); }).catch(() => {});
-  }, []);
+  }, [hasSwaps]);
   const loadSalary = useCallback(() => {
-    if (!isOwner) return;
+    if (!isOwner || !hasPayroll) return;
     api.get<{ items: SalaryRow[] }>(`/api/hrms/salary${query({ month: monthKey, warehouse_id: whFilter || undefined })}`)
       .then((r) => setSalaryRows(r.items)).catch((e) => setError(e.message));
-  }, [isOwner, monthKey, whFilter]);
+  }, [isOwner, hasPayroll, monthKey, whFilter]);
 
   useEffect(() => { loadMy(); loadShifts(); loadRequests(); }, [loadMy, loadShifts, loadRequests]);
   useEffect(() => { if (tab === "daily" || tab === "shifts") loadDaily(); }, [tab, loadDaily]);
@@ -218,6 +224,19 @@ function HrmsDesk() {
   const totalPayroll = shownSalary.reduce((s, r) => s + (r.payment ? r.payment.net_payable : r.calculated_earned), 0);
   const totalPaid = shownSalary.filter((r) => r.payment?.status === "PAID").reduce((s, r) => s + (r.payment?.net_payable ?? 0), 0);
 
+  if (!hasHrms) {
+    return (
+      <div className="panel mx-auto max-w-lg p-6 text-center space-y-3">
+        <Lock size={28} className="mx-auto text-warn" />
+        <h2 className="text-lg font-bold">HRMS Unlocks at Tier 2 (Growth Warehouse)</h2>
+        <p className="text-xs text-muted">
+          Upgrade to Growth (₹1,299/mo) for Employee Attendance, Daily/Weekly/Monthly Working Hours, and Shifts — or Tier 3 (₹2,499/mo) for 30-Day Salary &amp; Payroll.
+        </p>
+        {isOwner && <a href="/owner" className="btn inline-flex border-ok text-ok">Go to Owner Plan Settings</a>}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -225,11 +244,11 @@ function HrmsDesk() {
         {isManager && <button className={`btn ${tab === "daily" ? "border-ink" : "text-muted"}`} onClick={() => setTab("daily")}>Daily Attendance Sheet</button>}
         {isManager && <button className={`btn ${tab === "shifts" ? "border-ink" : "text-muted"}`} onClick={() => setTab("shifts")}><Clock size={15} /> Shifts</button>}
         {isManager && (
-          <button className={`btn ${tab === "requests" ? "border-ink" : "text-muted"}`} onClick={() => setTab("requests")}>
-            <ArrowRightLeft size={15} /> Shift Requests {pendingReqs > 0 && <span className="num rounded bg-warn/20 px-1.5 text-xs text-warn">{pendingReqs}</span>}
+          <button className={`btn ${tab === "requests" ? "border-ink" : "text-muted"}`} onClick={() => hasSwaps ? setTab("requests") : setError("Shift Swaps unlock at Tier 3 (Operations Pro — ₹2,499/mo).")}>
+            <ArrowRightLeft size={15} /> Shift Requests {!hasSwaps && <Lock size={12} />} {hasSwaps && pendingReqs > 0 && <span className="num rounded bg-warn/20 px-1.5 text-xs text-warn">{pendingReqs}</span>}
           </button>
         )}
-        {isOwner && <button className={`btn ${tab === "salary" ? "border-ink" : "text-muted"}`} onClick={() => setTab("salary")}><IndianRupee size={15} /> Salary &amp; Payroll</button>}
+        {isOwner && <button className={`btn ${tab === "salary" ? "border-ink" : "text-muted"}`} onClick={() => hasPayroll ? setTab("salary") : setError("30-Day Salary & Payroll unlocks at Tier 3 (Operations Pro — ₹2,499/mo).")}><IndianRupee size={15} /> Salary &amp; Payroll {!hasPayroll && <Lock size={12} />}</button>}
       </div>
 
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}

@@ -1,6 +1,7 @@
 "use client";
 import { UserPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSession } from "@/components/layout/AppShell";
 import { api } from "@/lib/api";
 import type { Role, Warehouse } from "@/types/wms";
 
@@ -13,6 +14,9 @@ interface StaffMember {
 }
 
 export default function StaffModal({ locations, onClose }: { locations: Warehouse[]; onClose: () => void }) {
+  const { profile } = useSession();
+  const canSupervisor = profile.features?.feat_supervisor_inspection !== false;
+  const canManager = profile.features?.feat_manager_ops !== false;
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,7 +58,12 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
     <div className="fixed inset-0 z-20 grid place-items-center bg-black/70 p-4">
       <div className="panel max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-4">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-bold"><UserPlus size={18} className="text-ok" /> Warehouse Staff</h2>
+          <div>
+            <h2 className="flex items-center gap-2 font-bold"><UserPlus size={18} className="text-ok" /> Warehouse Staff</h2>
+            <p className="num text-[11px] text-muted">
+              Seats Used: {staff.length} / {profile.seat_limit ?? "∞"} ({(profile.subscription_tier ?? "tier_4").replace("_", " ").toUpperCase()})
+            </p>
+          </div>
           <button className="btn" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
 
@@ -65,8 +74,8 @@ export default function StaffModal({ locations, onClose }: { locations: Warehous
           <label><span className="label">Role</span>
             <select className="input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
               <option value="gate">Gate / Put-away (Level 1)</option>
-              <option value="supervisor">Supervisor (Level 2)</option>
-              <option value="manager">Manager (Operations)</option>
+              <option value="supervisor" disabled={!canSupervisor}>Supervisor (Level 2){!canSupervisor ? " 🔒 Tier 2+" : ""}</option>
+              <option value="manager" disabled={!canManager}>Manager (Operations){!canManager ? " 🔒 Tier 3+" : ""}</option>
               <option value="owner">Owner (Admin)</option>
             </select>
           </label>

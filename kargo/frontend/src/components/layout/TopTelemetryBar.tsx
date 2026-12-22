@@ -1,5 +1,5 @@
 "use client";
-import { LogOut, Shield } from "lucide-react";
+import { Lock, LogOut, Shield } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -27,6 +27,9 @@ export default function TopTelemetryBar({ title }: { title: string }) {
   }
 
   const site = profile.role === "owner" ? "ALL SITES" : warehouses[0]?.name;
+  const tierBadge = (profile.subscription_tier ?? "tier_4").toUpperCase().replace("_", " ");
+  const hasHrms = profile.features?.feat_hrms_attendance !== false;
+  const hasMgrOps = profile.features?.feat_manager_ops !== false;
   const linkCls = (href: string) =>
     `rounded-md px-2 py-1 text-xs font-medium transition-colors ${pathname === href ? "bg-field text-ink" : "text-muted hover:text-ink"}`;
 
@@ -39,6 +42,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         <span className="text-sm font-medium text-muted">{title}</span>
       </div>
       <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted sm:inline">{site}</span>
+      <span className="num hidden rounded border border-ok/30 bg-ok/10 px-1.5 py-0.5 text-[10px] font-semibold text-ok md:inline">{tierBadge}</span>
       <nav className="ml-auto flex items-center gap-1.5 sm:gap-2">
         {profile.role === "gate" && <Link href="/gate" className={linkCls("/gate")}>Gate &amp; Putaway</Link>}
         {profile.role === "supervisor" && (
@@ -56,11 +60,15 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         {profile.role === "owner" && (
           <>
             <Link href="/owner" className={linkCls("/owner")}>Audit</Link>
-            <Link href="/manager" className={linkCls("/manager")}>Ops</Link>
+            <Link href="/manager" className={linkCls("/manager")}>
+              Ops {!hasMgrOps && <Lock size={10} className="inline ml-0.5 opacity-70" />}
+            </Link>
             <Link href="/labels" className={linkCls("/labels")}>Labels</Link>
           </>
         )}
-        <Link href="/hrms" className={linkCls("/hrms")}>HRMS</Link>
+        <Link href="/hrms" className={linkCls("/hrms")}>
+          HRMS {!hasHrms && <Lock size={10} className="inline ml-0.5 opacity-70" />}
+        </Link>
         <span className="num hidden pl-2 text-xs text-muted md:inline">{clock}</span>
         <span className="hidden text-xs text-muted lg:inline">· {profile.full_name}</span>
         <ThemeToggle />

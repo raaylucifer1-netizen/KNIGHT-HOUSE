@@ -6,11 +6,12 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ...core.database import get_db
-from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_roles, scoped_warehouse
+from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import TransferCreate
 
 router = APIRouter(prefix="/api/transfers", tags=["transfers"])
 dispatchers = require_roles(["manager", "owner"])
+manager_tier = require_feature("feat_manager_ops", "Tier 3 (Operations Pro)")
 
 TRANSFER_SELECT = (
     "*, materials(sku_code,name,unit), "
@@ -36,7 +37,7 @@ async def list_transfers(status: str | None = None, user: CurrentUser = Depends(
     return (await q.execute()).data
 
 
-@router.get("/replenishment", dependencies=[Depends(dispatchers)])
+@router.get("/replenishment", dependencies=[Depends(dispatchers), Depends(manager_tier)])
 async def replenishment_alerts(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     """Low-stock warehouse items paired with hub availability & supplier reorder flags."""
     oid = owner_scope_id(user)
@@ -109,7 +110,7 @@ async def replenishment_alerts(user: CurrentUser = Depends(get_current_user), db
     }
 
 
-@router.post("/dispatch", status_code=201)
+@router.post("/dispatch", status_code=201, dependencies=[Depends(manager_tier)])
 async def dispatch_transfer(body: TransferCreate, user: CurrentUser = Depends(dispatchers),
                             db: AsyncClient = Depends(get_db)):
     scoped_warehouse(user, body.from_warehouse_id)

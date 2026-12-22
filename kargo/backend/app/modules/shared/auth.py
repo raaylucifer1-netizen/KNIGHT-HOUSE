@@ -7,8 +7,9 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ...core.database import get_db
+from ...core.plans import TIER_CONFIG, TIER_ORDER, get_owner_subscription, resolve_plan
 from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, require_roles, validate_real_email
-from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate
+from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate, SubscriptionUpgradeInput
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -85,6 +86,20 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
             raise HTTPException(409, "Business/Warehouse name already exists")
         raise HTTPException(400, f"Workspace creation failed: {e.message}")
 
+    # Provision subscription tier for the new owner
+    plan = resolve_plan(body.tier)
+    try:
+        await db.table("owner_subscriptions").upsert({
+            "owner_id": uid,
+            "tier": plan["tier"],
+            "status": "active",
+            "seat_limit": plan["seat_limit"],
+            "warehouse_limit": plan["warehouse_limit"],
+            "labels_daily_limit": plan["labels_daily_limit"],
+        }).execute()
+    except APIError:
+        pass
+
     # Provision starter shelf & categories for the new owner's ecosystem (best-effort)
     try:
         await db.table("warehouse_shelves").insert({
@@ -131,10 +146,65 @@ async def all_locations(user: CurrentUser = Depends(get_current_user), db: Async
     return (await q.execute()).data
 
 
+async def _enforce_role_and_seats(db: AsyncClient, user: CurrentUser, role: str, check_seat: bool = True):
+    oid = str(user.owner_id or user.id)
+    sub = await get_owner_subscription(db, oid)
+    if role not in sub["allowed_roles"]:
+        needed = "Tier 2 (Growth)" if role == "supervisor" else "Tier 3 (Operations Pro)"
+        raise HTTPException(403, f"Role '{role}' is locked on {sub['name']}. Upgrade to {needed} to unlock it.")
+    if check_seat and sub["seat_limit"] is not None:
+        existing = (await db.table("profiles").select("id").eq("owner_id", oid).execute()).data
+        if len(existing) >= sub["seat_limit"]:
+            raise HTTPException(403, f"Seat limit reached ({len(existing)}/{sub['seat_limit']} on {sub['name']}). Upgrade your plan to add more staff.")
+
+
+@router.get("/subscription")
+async def get_subscription(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    oid = str(user.owner_id or user.id)
+    sub = await get_owner_subscription(db, oid)
+    seats_used = len((await db.table("profiles").select("id").eq("owner_id", oid).execute()).data)
+    warehouses_used = len((await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data)
+    return {
+        "current": sub,
+        "usage": {
+            "seats_used": seats_used,
+            "warehouses_used": warehouses_used,
+        },
+        "tiers": [TIER_CONFIG[t] for t in TIER_ORDER],
+    }
+
+
+@router.post("/subscription/upgrade")
+async def upgrade_subscription(body: SubscriptionUpgradeInput, user: CurrentUser = Depends(require_roles(["owner"])),
+                               db: AsyncClient = Depends(get_db)):
+    oid = str(user.owner_id or user.id)
+    plan = resolve_plan(body.tier)
+    payload = {
+        "owner_id": oid,
+        "tier": plan["tier"],
+        "status": "active",
+        "seat_limit": plan["seat_limit"],
+        "warehouse_limit": plan["warehouse_limit"],
+        "labels_daily_limit": plan["labels_daily_limit"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.table("owner_subscriptions").upsert(payload).execute()
+    except APIError as e:
+        raise HTTPException(400, f"Could not update subscription: {e.message}")
+    return {"message": f"Switched to {plan['name']}", "current": plan}
+
+
 @router.post("/locations", status_code=201)
 async def create_location(body: LocationCreate, user: CurrentUser = Depends(require_roles(["owner"])),
                           db: AsyncClient = Depends(get_db)):
-    payload = body.model_dump(mode="json") | {"owner_id": str(user.owner_id or user.id)}
+    oid = str(user.owner_id or user.id)
+    sub = await get_owner_subscription(db, oid)
+    if sub["warehouse_limit"] is not None:
+        existing_wh = (await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data
+        if len(existing_wh) >= sub["warehouse_limit"]:
+            raise HTTPException(403, f"Warehouse hub limit reached ({len(existing_wh)}/{sub['warehouse_limit']} on {sub['name']}). Upgrade your plan to add more hubs.")
+    payload = body.model_dump(mode="json") | {"owner_id": oid}
     try:
         return (await db.table("warehouses").insert(payload).execute()).data[0]
     except APIError as e:
@@ -159,6 +229,7 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: 
 @router.post("/staff", status_code=201)
 async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
+    await _enforce_role_and_seats(db, user, body.role, check_seat=True)
     email = validate_real_email(body.email)
     try:
         created = await db.auth.admin.create_user({
@@ -192,6 +263,8 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
 async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
     changes = body.model_dump(mode="json", exclude_unset=True)
+    if changes.get("role"):
+        await _enforce_role_and_seats(db, user, changes["role"], check_seat=False)
     if changes.get("role") == "owner":
         changes["warehouse_id"] = None
     if not changes:
@@ -206,6 +279,7 @@ async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Dep
 @router.post("/invites", status_code=201)
 async def create_invite(body: InviteCreate, user: CurrentUser = Depends(require_roles(["owner"])),
                         db: AsyncClient = Depends(get_db)):
+    await _enforce_role_and_seats(db, user, body.role, check_seat=True)
     token = secrets.token_urlsafe(16)
     oid = str(user.owner_id or user.id)
     inv = (await db.table("staff_invites").insert({

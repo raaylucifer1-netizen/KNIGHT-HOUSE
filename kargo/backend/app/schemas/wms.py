@@ -151,6 +151,11 @@ class OwnerSignup(Strict):
     password: str = Field(min_length=6, max_length=128)
     business_name: str = Field(min_length=1, max_length=120)
     location: str = Field(min_length=1, max_length=200)
+    tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"] = "tier_1"
+
+
+class SubscriptionUpgradeInput(Strict):
+    tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"]
 
 
 class InviteCreate(Strict):
