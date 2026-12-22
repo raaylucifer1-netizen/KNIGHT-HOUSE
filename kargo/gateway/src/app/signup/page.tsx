@@ -14,6 +14,7 @@ export default function KargoSignupPage() {
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
   const [otp, setOtp] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +31,27 @@ export default function KargoSignupPage() {
 
   async function sendOtp(e: React.FormEvent) {
     e.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    if (!fullName.trim()) nextErrors.fullName = "Full name is required";
+    if (!email.trim()) {
+      nextErrors.email = "Email is required";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      nextErrors.email = "Enter a valid email address";
+    }
+    if (!password) {
+      nextErrors.password = "Password is required";
+    } else if (password.length < 6) {
+      nextErrors.password = "Password must be at least 6 characters";
+    }
+    if (!businessName.trim()) nextErrors.businessName = "Warehouse name is required";
+    if (!location.trim()) nextErrors.location = "City is required";
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setBusy(true);
     setError("");
     try {
@@ -49,6 +71,11 @@ export default function KargoSignupPage() {
 
   async function submitSignup(e: React.FormEvent) {
     e.preventDefault();
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setFieldErrors({ otp: "Enter the 6-digit verification code" });
+      return;
+    }
+    setFieldErrors({});
     setBusy(true);
     setError("");
     try {
@@ -120,30 +147,77 @@ export default function KargoSignupPage() {
             </div>
 
             {step === "details" ? (
-              <form onSubmit={sendOtp} className="space-y-3">
+              <form onSubmit={sendOtp} noValidate className="space-y-3">
                 <label className="block space-y-1">
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Full Name</span>
-                  <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={fullName} onChange={(e) => setFullName(e.target.value)} />
+                  <input
+                    className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.fullName ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                    value={fullName}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (fieldErrors.fullName) setFieldErrors((p) => ({ ...p, fullName: "" }));
+                    }}
+                  />
+                  {fieldErrors.fullName && <p className="text-[11px] text-red-500">{fieldErrors.fullName}</p>}
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Email</span>
-                  <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <input
+                    className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.email ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: "" }));
+                    }}
+                  />
+                  {fieldErrors.email && <p className="text-[11px] text-red-500">{fieldErrors.email}</p>}
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Password</span>
-                  <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <input
+                    className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.password ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                    type="password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: "" }));
+                    }}
+                  />
+                  {fieldErrors.password && <p className="text-[11px] text-red-500">{fieldErrors.password}</p>}
                 </label>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1">
                     <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Main Warehouse</span>
-                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+                    <input
+                      className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.businessName ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                      value={businessName}
+                      onChange={(e) => {
+                        setBusinessName(e.target.value);
+                        if (fieldErrors.businessName) setFieldErrors((p) => ({ ...p, businessName: "" }));
+                      }}
+                    />
+                    {fieldErrors.businessName && <p className="text-[11px] text-red-500">{fieldErrors.businessName}</p>}
                   </label>
                   <label className="block space-y-1">
                     <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>City</span>
-                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={location} onChange={(e) => setLocation(e.target.value)} />
+                    <input
+                      className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.location ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                      value={location}
+                      onChange={(e) => {
+                        setLocation(e.target.value);
+                        if (fieldErrors.location) setFieldErrors((p) => ({ ...p, location: "" }));
+                      }}
+                    />
+                    {fieldErrors.location && <p className="text-[11px] text-red-500">{fieldErrors.location}</p>}
                   </label>
                 </div>
 
@@ -155,7 +229,7 @@ export default function KargoSignupPage() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={submitSignup} className="space-y-3">
+              <form onSubmit={submitSignup} noValidate className="space-y-3">
                 <p className="text-xs" style={{ color: "var(--kg-muted)" }}>
                   Enter the 6-digit code sent to <span className="font-semibold text-emerald-500">{email}</span>:
                 </p>
@@ -163,8 +237,18 @@ export default function KargoSignupPage() {
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>6-Digit OTP Code</span>
                   <div className="relative">
                     <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-500" />
-                    <input className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} />
+                    <input
+                      className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none"
+                      style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.otp ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
+                      maxLength={6}
+                      value={otp}
+                      onChange={(e) => {
+                        setOtp(e.target.value);
+                        if (fieldErrors.otp) setFieldErrors((p) => ({ ...p, otp: "" }));
+                      }}
+                    />
                   </div>
+                  {fieldErrors.otp && <p className="text-[11px] text-red-500">{fieldErrors.otp}</p>}
                 </label>
 
                 {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">{error}</p>}

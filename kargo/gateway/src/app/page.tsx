@@ -32,11 +32,27 @@ const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
 export default function KargoGatewayPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    if (!email.trim()) {
+      nextErrors.email = "Email is required";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      nextErrors.email = "Enter a valid email address";
+    }
+    if (!password) {
+      nextErrors.password = "Password is required";
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setBusy(true);
     setError("");
 
@@ -132,22 +148,29 @@ export default function KargoGatewayPage() {
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} noValidate className="space-y-4">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
                 Email Address
               </span>
               <div className="relative">
-                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: "var(--kg-muted)" }} />
+                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: fieldErrors.email ? "#ef4444" : "var(--kg-muted)" }} />
                 <input
                   type="email"
-                  required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: "" }));
+                  }}
                   className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-                  style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
+                  style={{
+                    backgroundColor: "var(--kg-field)",
+                    borderColor: fieldErrors.email ? "#ef4444" : "var(--kg-border)",
+                    color: "var(--kg-ink)",
+                  }}
                 />
               </div>
+              {fieldErrors.email && <p className="text-[11px] text-red-500">{fieldErrors.email}</p>}
             </label>
 
             <label className="block space-y-1.5">
@@ -155,16 +178,23 @@ export default function KargoGatewayPage() {
                 Password
               </span>
               <div className="relative">
-                <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: "var(--kg-muted)" }} />
+                <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: fieldErrors.password ? "#ef4444" : "var(--kg-muted)" }} />
                 <input
                   type="password"
-                  required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
+                  }}
                   className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-                  style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
+                  style={{
+                    backgroundColor: "var(--kg-field)",
+                    borderColor: fieldErrors.password ? "#ef4444" : "var(--kg-border)",
+                    color: "var(--kg-ink)",
+                  }}
                 />
               </div>
+              {fieldErrors.password && <p className="text-[11px] text-red-500">{fieldErrors.password}</p>}
             </label>
 
             {error && (
