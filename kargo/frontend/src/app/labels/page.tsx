@@ -314,5 +314,5 @@ function LabelsDesk() {
 }
 
 export default function LabelsPage() {
-  return <AppShell title="Encrypted Labels & Shelves"><LabelsDesk /></AppShell>;
+  return <AppShell title="Barcodes & Shelves"><LabelsDesk /></AppShell>;
 }

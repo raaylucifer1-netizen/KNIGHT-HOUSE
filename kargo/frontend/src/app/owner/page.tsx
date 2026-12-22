@@ -1,5 +1,5 @@
 "use client";
-import { Building2, CheckCircle2, Crown, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
+import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
@@ -7,7 +7,6 @@ import DeadStockPanel from "@/components/owner/DeadStockPanel";
 import LocationsModal from "@/components/owner/LocationsModal";
 import OwnerAnalyticsPanel from "@/components/owner/OwnerAnalyticsPanel";
 import OwnerEmployeesPanel from "@/components/owner/OwnerEmployeesPanel";
-import PlanUpgradeModal from "@/components/owner/PlanUpgradeModal";
 import StaffModal from "@/components/owner/StaffModal";
 import StockAdjustmentModal from "@/components/owner/StockAdjustmentModal";
 import LedgerHistoryTable from "@/components/manager/LedgerHistoryTable";
@@ -24,31 +23,29 @@ function Control() {
   const [modal, setModal] = useState(false);
   const [locModal, setLocModal] = useState(false);
   const [staffModal, setStaffModal] = useState(false);
-  const [planModal, setPlanModal] = useState(false);
   const [empVersion, setEmpVersion] = useState(0);
   const { stock, materials, version, reload, error } = useStock(warehouseId || undefined);
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <select className="input max-w-xs" value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} aria-label="Warehouse">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <select className="input sm:max-w-xs" value={warehouseId} onChange={(e) => setWarehouse(e.target.value)} aria-label="Warehouse">
           <option value="">All Warehouses</option>
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <button className="btn border-ok/60 text-ok" onClick={() => setPlanModal(true)}><Crown size={16} /> Plan</button>
-          <button className="btn" onClick={() => setStaffModal(true)}><UserPlus size={16} /> Add Staff</button>
-          <button className="btn" onClick={() => setLocModal(true)}><Building2 size={16} /> Warehouses</button>
-          <button className="btn border-warn text-warn" onClick={() => setModal(true)}><SlidersHorizontal size={16} /> Adjustment</button>
+        <div className="grid grid-cols-3 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
+          <button className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Staff</button>
+          <button className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
+          <button className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {([
           ["overview", "Overview & Profit"],
           ["employees", "Warehouse Staff"],
           ["transfers", "Transfers"],
-          ["audit", "Audit Log"],
+          ["audit", "Activity Log"],
         ] as const).map(([key, label]) => (
           <button key={key} className={`btn ${tab === key ? "border-ink" : "text-muted"}`} onClick={() => setTab(key)}>
             {label}
@@ -120,7 +117,6 @@ function Control() {
           onClose={() => { setStaffModal(false); setEmpVersion((v) => v + 1); }}
         />
       )}
-      {planModal && <PlanUpgradeModal onClose={() => setPlanModal(false)} />}
       {modal && (
         <StockAdjustmentModal warehouses={warehouses} materials={materials} stock={stock}
           initialWarehouse={warehouseId || undefined} onClose={() => setModal(false)} onSaved={reload} />
@@ -130,5 +126,5 @@ function Control() {
 }
 
 export default function OwnerPage() {
-  return <AppShell title="Executive & Audit"><Control /></AppShell>;
+  return <AppShell title="Activity Log"><Control /></AppShell>;
 }

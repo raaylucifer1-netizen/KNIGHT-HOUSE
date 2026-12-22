@@ -598,5 +598,5 @@ function HrmsDesk() {
 }
 
 export default function HrmsPage() {
-  return <AppShell title="HRMS"><HrmsDesk /></AppShell>;
+  return <AppShell title="Workforce"><HrmsDesk /></AppShell>;
 }
