@@ -110,24 +110,24 @@ export default function KargoSignupPage() {
               style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
             >
               <Mail size={16} className="text-emerald-500" />
-              Continue with Google (Verified Real Gmail)
+              Continue with Google
             </button>
 
             <div className="flex items-center gap-2 text-[11px]" style={{ color: "var(--kg-muted)" }}>
               <span className="h-px flex-1" style={{ backgroundColor: "var(--kg-border)" }} />
-              <span>OR VERIFY EMAIL WITH 6-DIGIT OTP</span>
+              <span>OR</span>
               <span className="h-px flex-1" style={{ backgroundColor: "var(--kg-border)" }} />
             </div>
 
             {step === "details" ? (
               <form onSubmit={sendOtp} className="space-y-3">
                 <label className="block space-y-1">
-                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Your Full Name</span>
+                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Full Name</span>
                   <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={fullName} onChange={(e) => setFullName(e.target.value)} />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Real Email (Verified via Inbox OTP)</span>
+                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Email</span>
                   <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
 
@@ -139,11 +139,11 @@ export default function KargoSignupPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1">
                     <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Main Warehouse</span>
-                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Knight Central" />
+                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
                   </label>
                   <label className="block space-y-1">
                     <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>City</span>
-                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Indore" />
+                    <input className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={location} onChange={(e) => setLocation(e.target.value)} />
                   </label>
                 </div>
 
@@ -163,7 +163,7 @@ export default function KargoSignupPage() {
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>6-Digit OTP Code</span>
                   <div className="relative">
                     <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-500" />
-                    <input className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="123456" />
+                    <input className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} />
                   </div>
                 </label>
 

@@ -144,7 +144,6 @@ export default function KargoGatewayPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
                   className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
                   style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                 />
@@ -162,7 +161,6 @@ export default function KargoGatewayPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
                   className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
                   style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
                 />
