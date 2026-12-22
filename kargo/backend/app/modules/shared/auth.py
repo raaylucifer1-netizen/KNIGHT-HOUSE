@@ -1,15 +1,26 @@
+import asyncio
+import hashlib
+import json
 import secrets
-from datetime import datetime, timezone
+import smtplib
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
+from ...core.config import get_settings
 from ...core.database import get_db
-from ...core.plans import TIER_CONFIG, TIER_ORDER, get_owner_subscription, resolve_plan
-from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, require_roles, validate_real_email
-from ...schemas.wms import InviteAccept, InviteCreate, LocationCreate, OwnerSignup, StaffCreate, StaffUpdate, SubscriptionUpgradeInput
+from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, resolve_plan
+from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
+from ...schemas.wms import (
+    InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
+    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffUpdate, SubscriptionUpgradeInput,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -41,30 +52,47 @@ async def me(user: CurrentUser = Depends(get_current_user)):
     return user
 
 
-@router.post("/signup-owner", status_code=201)
-async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
-    email = validate_real_email(body.email)
-    try:
-        auth_res = await db.auth.admin.create_user({
-            "email": email,
-            "password": body.password,
-            "email_confirm": True,
-            "user_metadata": {"full_name": body.full_name},
-        })
-    except Exception as e:
-        msg = str(e)
-        if "already" in msg.lower() or "registered" in msg.lower() or "exists" in msg.lower():
-            raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
-        raise HTTPException(400, f"Signup failed: {msg}")
+def _hash_otp(email: str, otp: str) -> str:
+    secret = get_settings().SUPABASE_JWT_SECRET or "kargo-otp"
+    return hashlib.sha256(f"{email}:{otp}:{secret}".encode()).hexdigest()
 
-    if not auth_res.user:
-        raise HTTPException(400, "Could not create user account")
-    uid = str(auth_res.user.id)
 
+def _deliver_otp_email(email: str, otp: str) -> None:
+    s = get_settings()
+    subject = "Your KARGO Verification Code"
+    html = f"<p>Your KARGO verification code is <strong>{otp}</strong>. It expires in 10 minutes.</p>"
+    if s.RESEND_API_KEY:
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=json.dumps({"from": s.SMTP_FROM, "to": [email], "subject": subject, "html": html}).encode(),
+            headers={"Authorization": f"Bearer {s.RESEND_API_KEY}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status >= 400:
+                raise RuntimeError("Resend email delivery failed")
+        return
+    if s.SMTP_HOST and s.SMTP_USER and s.SMTP_PASS:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = s.SMTP_FROM
+        msg["To"] = email
+        msg.set_content(f"Your KARGO verification code is: {otp} (valid for 10 minutes).")
+        with smtplib.SMTP(s.SMTP_HOST, s.SMTP_PORT, timeout=15) as smtp:
+            smtp.starttls()
+            smtp.login(s.SMTP_USER, s.SMTP_PASS)
+            smtp.send_message(msg)
+        return
+    raise HTTPException(
+        503,
+        "Email OTP service is not configured yet — please click 'Continue with Google' to verify your real email.",
+    )
+
+
+async def _provision_owner_workspace(db: AsyncClient, uid: str, full_name: str, business_name: str, location: str):
     try:
         await _upsert_profile_with_code(db, {
             "id": uid,
-            "full_name": body.full_name,
+            "full_name": full_name,
             "role": "owner",
             "warehouse_id": None,
             "owner_id": uid,
@@ -76,8 +104,8 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
 
     try:
         wh = (await db.table("warehouses").insert({
-            "name": body.business_name,
-            "location": body.location,
+            "name": business_name,
+            "location": location,
             "location_type": "warehouse",
             "owner_id": uid,
         }).execute()).data[0]
@@ -86,21 +114,21 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
             raise HTTPException(409, "Business/Warehouse name already exists")
         raise HTTPException(400, f"Workspace creation failed: {e.message}")
 
-    # Provision subscription tier for the new owner
-    plan = resolve_plan(body.tier)
+    plan = resolve_plan("free_trial")
     try:
         await db.table("owner_subscriptions").upsert({
             "owner_id": uid,
-            "tier": plan["tier"],
-            "status": "active",
+            "tier": "free_trial",
+            "status": "trialing",
             "seat_limit": plan["seat_limit"],
             "warehouse_limit": plan["warehouse_limit"],
             "labels_daily_limit": plan["labels_daily_limit"],
+            "trial_uses_used": 0,
+            "trial_uses_limit": 3,
         }).execute()
     except APIError:
         pass
 
-    # Provision starter shelf & categories for the new owner's ecosystem (best-effort)
     try:
         await db.table("warehouse_shelves").insert({
             "owner_id": uid,
@@ -119,12 +147,102 @@ async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
         ]).execute()
     except APIError:
         pass
+    return wh
+
+
+@router.post("/send-otp")
+async def send_otp(body: OtpSendInput, db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    otp = f"{secrets.randbelow(900000) + 100000}"
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    try:
+        await db.table("email_verifications").upsert({
+            "email": email,
+            "otp_hash": _hash_otp(email, otp),
+            "expires_at": expires,
+            "verified_at": None,
+            "attempts": 0,
+        }).execute()
+    except APIError as e:
+        raise HTTPException(500, f"Could not initialize verification: {e.message}")
+
+    await asyncio.to_thread(_deliver_otp_email, email, otp)
+    return {"message": f"Verification code sent to {email}. Check your inbox."}
+
+
+@router.post("/verify-otp")
+async def verify_otp(body: OtpVerifyInput, db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    res = (await db.table("email_verifications").select("*").eq("email", email).limit(1).execute()).data
+    if not res:
+        raise HTTPException(400, "Please request a verification code first.")
+    rec = res[0]
+    if int(rec.get("attempts") or 0) >= 5:
+        raise HTTPException(429, "Too many failed attempts. Please request a new code.")
+    if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(400, "Verification code expired. Please request a new code.")
+    if rec["otp_hash"] != _hash_otp(email, body.otp.strip()):
+        await db.table("email_verifications").update({"attempts": int(rec.get("attempts") or 0) + 1}).eq("email", email).execute()
+        raise HTTPException(400, "Invalid verification code.")
+    await db.table("email_verifications").update({"verified_at": datetime.now(timezone.utc).isoformat()}).eq("email", email).execute()
+    return {"verified": True, "email": email}
+
+
+@router.post("/signup-owner", status_code=201)
+async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
+    email = validate_real_email(body.email)
+    ver = (await db.table("email_verifications").select("*").eq("email", email).limit(1).execute()).data
+    if not ver:
+        raise HTTPException(400, "Please verify your real email with a 6-digit OTP first.")
+    rec = ver[0]
+    if rec["otp_hash"] != _hash_otp(email, body.otp.strip()):
+        raise HTTPException(400, "Invalid verification code.")
+    if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc) and not rec.get("verified_at"):
+        raise HTTPException(400, "Verification code expired. Please request a new code.")
+
+    try:
+        auth_res = await db.auth.admin.create_user({
+            "email": email,
+            "password": body.password,
+            "email_confirm": True,
+            "user_metadata": {"full_name": body.full_name},
+        })
+    except Exception as e:
+        msg = str(e)
+        if "already" in msg.lower() or "registered" in msg.lower() or "exists" in msg.lower():
+            raise HTTPException(409, "An account with this email already exists. Please sign in instead.")
+        raise HTTPException(400, f"Signup failed: {msg}")
+
+    if not auth_res.user:
+        raise HTTPException(400, "Could not create user account")
+    uid = str(auth_res.user.id)
+
+    await _provision_owner_workspace(db, uid, body.full_name, body.business_name, body.location)
 
     return {
-        "message": "Account created! You can now sign in with your email and password.",
+        "message": "Ecosystem created with 3 free trial uses! You can now sign in.",
         "email": email,
         "email_verified": True,
     }
+
+
+@router.post("/complete-oauth-owner", status_code=201)
+async def complete_oauth_owner(body: OAuthOwnerCompleteInput,
+                               creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+                               db: AsyncClient = Depends(get_db)):
+    if creds is None:
+        raise HTTPException(401, "Missing bearer token")
+    try:
+        claims = await asyncio.to_thread(decode_token, creds.credentials)
+    except Exception:
+        raise HTTPException(401, "Invalid or expired OAuth token")
+    uid = str(claims["sub"])
+    existing = (await db.table("profiles").select("id,role").eq("id", uid).limit(1).execute()).data
+    if existing:
+        return {"message": "Workspace already exists", "role": existing[0]["role"]}
+
+    await _provision_owner_workspace(db, uid, body.full_name, body.business_name, body.location)
+    return {"message": "Ecosystem created with 3 free trial uses!", "role": "owner"}
 
 
 @router.get("/warehouses")
@@ -170,7 +288,7 @@ async def get_subscription(user: CurrentUser = Depends(get_current_user), db: As
             "seats_used": seats_used,
             "warehouses_used": warehouses_used,
         },
-        "tiers": [TIER_CONFIG[t] for t in TIER_ORDER],
+        "tiers": [TIER_CONFIG[t] for t in PAID_TIER_ORDER],
     }
 
 

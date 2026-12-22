@@ -184,6 +184,24 @@ export default function KargoGatewayPage() {
               {busy ? "Signing in..." : "Sign in & Launch Portal"}
               {!busy && <ArrowRight size={16} />}
             </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                setError("");
+                const supabase = createClient();
+                const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+                  provider: "google",
+                  options: { redirectTo: `${window.location.origin}/auth/callback` },
+                });
+                if (oauthErr) setError(oauthErr.message);
+              }}
+              className="w-full min-h-[44px] rounded-lg border font-medium text-sm flex items-center justify-center gap-2 hover:border-emerald-500/60 transition"
+              style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }}
+            >
+              <Mail size={16} className="text-emerald-500" />
+              Continue with Google
+            </button>
           </form>
 
           <div className="mt-6 pt-5 border-t flex flex-col sm:flex-row items-center justify-between gap-3" style={{ borderColor: "var(--kg-border)" }}>

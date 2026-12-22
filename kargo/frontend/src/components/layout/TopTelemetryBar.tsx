@@ -27,7 +27,10 @@ export default function TopTelemetryBar({ title }: { title: string }) {
   }
 
   const site = profile.role === "owner" ? "ALL SITES" : warehouses[0]?.name;
-  const tierBadge = (profile.subscription_tier ?? "tier_4").toUpperCase().replace("_", " ");
+  const trialLeft = Math.max(0, (profile.trial_uses_limit ?? 3) - (profile.trial_uses_used ?? 0));
+  const tierBadge = profile.subscription_tier === "free_trial"
+    ? `TRIAL · ${trialLeft}/${profile.trial_uses_limit ?? 3} LEFT`
+    : (profile.subscription_tier ?? "tier_4").toUpperCase().replace("_", " ");
   const hasHrms = profile.features?.feat_hrms_attendance !== false;
   const hasMgrOps = profile.features?.feat_manager_ops !== false;
   const linkCls = (href: string) =>

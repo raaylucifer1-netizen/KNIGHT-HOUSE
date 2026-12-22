@@ -12,6 +12,7 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
+from ...core.plans import check_and_consume_trial
 from ...core.security import CurrentUser, get_current_user, owner_scope_id, owner_warehouse_ids, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import DecodeInput, GateEntryInput, InspectBoxInput, LabelGenerateInput, OutPickInput, PutawayInput, ShelfCreate
 
@@ -72,6 +73,7 @@ async def list_labels(user: CurrentUser = Depends(get_current_user), db: AsyncCl
 async def generate_labels(body: LabelGenerateInput, user: CurrentUser = Depends(get_current_user),
                           db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
+    await check_and_consume_trial(db, oid)
     tz = ZoneInfo(get_settings().TIMEZONE)
     if user.labels_daily_limit is not None:
         today_start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
@@ -310,6 +312,7 @@ async def out_pick(body: OutPickInput, user: CurrentUser = Depends(get_current_u
     """Stage 1 of Stock OUT: Level 1 worker picks from shelf (scans KNTOUT1 box + LOC shelf) -> sends to Supervisor."""
     scoped_warehouse(user, body.warehouse_id)
     oid = owner_scope_id(user)
+    await check_and_consume_trial(db, oid)
     sn = body.serial_no.strip()
     lbl = (await db.table("serialized_labels").select("encrypted_token,label_type")
            .eq("owner_id", oid).eq("serial_no", sn).limit(1).execute()).data
@@ -358,6 +361,7 @@ async def out_pick(body: OutPickInput, user: CurrentUser = Depends(get_current_u
 async def gate_entry(body: GateEntryInput, user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
     scoped_warehouse(user, body.warehouse_id)
     oid = owner_scope_id(user)
+    await check_and_consume_trial(db, oid)
     sn = body.serial_no.strip()
     if body.gate_action in ("IN", "OUT"):
         lbl = (await db.table("serialized_labels").select("encrypted_token,label_type")

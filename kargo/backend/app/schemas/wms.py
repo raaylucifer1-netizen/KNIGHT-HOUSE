@@ -145,17 +145,43 @@ class StaffUpdate(Strict):
     warehouse_id: UUID | None = None
 
 
+class OtpSendInput(Strict):
+    email: str = Field(min_length=3, max_length=200)
+
+
+class OtpVerifyInput(Strict):
+    email: str = Field(min_length=3, max_length=200)
+    otp: str = Field(min_length=6, max_length=6)
+
+
 class OwnerSignup(Strict):
     full_name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=6, max_length=128)
     business_name: str = Field(min_length=1, max_length=120)
     location: str = Field(min_length=1, max_length=200)
-    tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"] = "tier_1"
+    otp: str = Field(min_length=6, max_length=6)
+
+
+class OAuthOwnerCompleteInput(Strict):
+    full_name: str = Field(min_length=1, max_length=120)
+    business_name: str = Field(min_length=1, max_length=120)
+    location: str = Field(min_length=1, max_length=200)
 
 
 class SubscriptionUpgradeInput(Strict):
     tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"]
+
+
+class PaymentOrderCreateInput(Strict):
+    tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"]
+    billing_cycle: Literal["monthly", "annual"] = "monthly"
+
+
+class PaymentVerifyInput(Strict):
+    order_id: str = Field(min_length=4, max_length=120)
+    payment_id: str | None = Field(None, max_length=120)
+    signature: str | None = Field(None, max_length=256)
 
 
 class InviteCreate(Strict):

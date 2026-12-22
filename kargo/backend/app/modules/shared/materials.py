@@ -5,6 +5,7 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ...core.database import get_db
+from ...core.plans import check_and_consume_trial
 from ...core.security import CurrentUser, get_current_user, owner_scope_id, require_roles, scoped_warehouse
 from ...schemas.wms import MaterialCreate, MaterialUpdate
 from ..warehouse.inward import _decrypt_token
@@ -85,6 +86,7 @@ async def lookup_by_barcode(code: str, warehouse_id: UUID | None = None,
 @router.post("", status_code=201)
 async def create_material(body: MaterialCreate, user: CurrentUser = Depends(editors), db: AsyncClient = Depends(get_db)):
     oid = owner_scope_id(user)
+    await check_and_consume_trial(db, oid)
     payload = body.model_dump(mode="json") | {"owner_id": oid}
     if payload.get("barcode") == "":
         payload["barcode"] = None

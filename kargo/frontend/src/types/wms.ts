@@ -6,7 +6,7 @@ export type Unit = "kg" | "box" | "piece" | "litre";
 
 export const ROLE_HOME: Record<Role, string> = { gate: "/gate", supervisor: "/supervisor", manager: "/manager", owner: "/owner", cashier: "/pos" };
 
-export type SubscriptionTier = "tier_1" | "tier_2" | "tier_3" | "tier_4";
+export type SubscriptionTier = "free_trial" | "tier_1" | "tier_2" | "tier_3" | "tier_4";
 
 export interface Profile {
   id: string;
@@ -18,6 +18,8 @@ export interface Profile {
   seat_limit?: number | null;
   warehouse_limit?: number | null;
   labels_daily_limit?: number | null;
+  trial_uses_used?: number;
+  trial_uses_limit?: number | null;
 }
 export interface Warehouse { id: string; name: string; location: string; location_type?: LocationType }
 export interface TransferRow {

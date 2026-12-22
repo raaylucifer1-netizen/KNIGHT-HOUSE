@@ -57,6 +57,8 @@ class CurrentUser(BaseModel):
     seat_limit: int | None = None
     warehouse_limit: int | None = None
     labels_daily_limit: int | None = None
+    trial_uses_used: int = 0
+    trial_uses_limit: int | None = None
 
 
 @lru_cache
@@ -113,11 +115,15 @@ async def get_current_user(
     row["seat_limit"] = sub["seat_limit"]
     row["warehouse_limit"] = sub["warehouse_limit"]
     row["labels_daily_limit"] = sub["labels_daily_limit"]
+    row["trial_uses_used"] = sub.get("trial_uses_used", 0)
+    row["trial_uses_limit"] = sub.get("trial_uses_limit")
     return CurrentUser(**row)
 
 
 def require_feature(feature_key: str, min_tier_label: str):
     async def dependency(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if user.subscription_tier == "free_trial" and user.trial_uses_limit is not None and user.trial_uses_used >= user.trial_uses_limit:
+            raise HTTPException(402, f"Free trial limit reached ({user.trial_uses_used}/{user.trial_uses_limit} uses). Please choose a subscription plan to continue.")
         if not user.features.get(feature_key, False):
             raise HTTPException(403, f"Upgrade to {min_tier_label} to unlock this feature.")
         return user

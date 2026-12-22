@@ -9,6 +9,7 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
+from ...core.plans import check_and_consume_trial
 from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, owner_scope_id, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import (
     AttendanceMark,
@@ -126,6 +127,7 @@ async def set_willing_to_swap(body: WillingToggleInput, user: CurrentUser = Depe
 
 @router.post("/check-in", dependencies=[Depends(hrms_basic)])
 async def check_in(user: CurrentUser = Depends(get_current_user), db: AsyncClient = Depends(get_db)):
+    await check_and_consume_trial(db, owner_scope_id(user))
     today = _today_ist().isoformat()
     existing = (await db.table("attendance_logs").select("*").eq("user_id", str(user.id)).eq("work_date", today).limit(1).execute()).data
     if existing and existing[0].get("check_in_at"):
