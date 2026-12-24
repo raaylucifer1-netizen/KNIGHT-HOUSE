@@ -52,6 +52,8 @@ class CurrentUser(BaseModel):
     warehouse_id: UUID | None = None
     owner_id: UUID | None = None
     employee_code: str | None = None
+    email: str | None = None
+    aal: str = "aal1"
     subscription_tier: str = "tier_4"
     features: dict[str, bool] = {}
     seat_limit: int | None = None
@@ -81,13 +83,29 @@ def decode_token(token: str) -> dict:
 async def owner_employee_code_map(db: AsyncClient, owner_id: str) -> dict[str, str]:
     rows = (
         await db.table("profiles")
-        .select("id,created_at")
+        .select("id,employee_code,created_at")
         .eq("owner_id", owner_id)
         .order("created_at")
         .order("id")
         .execute()
     ).data
-    return {r["id"]: f"EMP-{idx:04d}" for idx, r in enumerate(rows)}
+    result: dict[str, str] = {}
+    used: set[int] = set()
+    missing: list[str] = []
+    for r in rows:
+        code = (r.get("employee_code") or "").strip()
+        if code.startswith("EMP-") and code[4:].isdigit():
+            result[r["id"]] = code
+            used.add(int(code[4:]))
+        else:
+            missing.append(r["id"])
+    next_num = 0
+    for uid in missing:
+        while next_num in used:
+            next_num += 1
+        result[uid] = f"EMP-{next_num:04d}"
+        used.add(next_num)
+    return result
 
 
 async def get_current_user(
@@ -110,6 +128,8 @@ async def get_current_user(
         get_owner_subscription(db, oid),
     )
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
+    row["email"] = claims.get("email")
+    row["aal"] = claims.get("aal", "aal1")
     row["subscription_tier"] = sub["tier"]
     row["features"] = sub["features"]
     row["seat_limit"] = sub["seat_limit"]

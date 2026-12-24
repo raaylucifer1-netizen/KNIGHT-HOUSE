@@ -145,6 +145,12 @@ class StaffUpdate(Strict):
     warehouse_id: UUID | None = None
 
 
+class StaffDeleteInput(Strict):
+    password: str = Field(min_length=1, max_length=128)
+    auth_method: Literal["totp", "email_otp"] = "totp"
+    otp_code: str | None = Field(None, min_length=6, max_length=6)
+
+
 class OtpSendInput(Strict):
     email: str = Field(min_length=3, max_length=200)
 

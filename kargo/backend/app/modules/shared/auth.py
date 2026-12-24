@@ -3,12 +3,13 @@ import hashlib
 import json
 import secrets
 import smtplib
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
@@ -19,7 +20,7 @@ from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, 
 from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
     InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
-    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffUpdate, SubscriptionUpgradeInput,
+    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffDeleteInput, StaffUpdate, SubscriptionUpgradeInput,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -27,12 +28,14 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 async def _next_employee_code(db: AsyncClient, owner_id: str) -> str:
     rows = (await db.table("profiles").select("employee_code").eq("owner_id", owner_id).execute()).data
-    nums = []
+    used: set[int] = set()
     for r in rows:
         code = (r.get("employee_code") or "").strip()
         if code.startswith("EMP-") and code[4:].isdigit():
-            nums.append(int(code[4:]))
-    next_num = (max(nums) + 1) if nums else 0
+            used.add(int(code[4:]))
+    next_num = 0
+    while next_num in used:
+        next_num += 1
     return f"EMP-{next_num:04d}"
 
 
@@ -392,6 +395,114 @@ async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Dep
     if not res.data:
         raise HTTPException(404, "Staff member not found")
     return res.data[0]
+
+
+def _verify_owner_password_sync(email: str, password: str) -> bool:
+    s = get_settings()
+    url = f"{s.SUPABASE_URL.rstrip('/')}/auth/v1/token?grant_type=password"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"email": email, "password": password}).encode(),
+        headers={"apikey": s.SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status == 200
+    except urllib.error.HTTPError:
+        return False
+
+
+@router.delete("/staff/{user_id}")
+async def delete_staff(
+    user_id: UUID,
+    body: StaffDeleteInput = Body(...),
+    user: CurrentUser = Depends(require_roles(["owner"])),
+    db: AsyncClient = Depends(get_db),
+):
+    oid = str(user.owner_id or user.id)
+    if str(user_id) == str(user.id):
+        raise HTTPException(400, "You cannot delete your own owner account")
+
+    target_rows = (
+        await db.table("profiles")
+        .select("id,full_name,employee_code,owner_id")
+        .eq("id", str(user_id))
+        .eq("owner_id", oid)
+        .limit(1)
+        .execute()
+    ).data
+    if not target_rows:
+        raise HTTPException(404, "Staff member not found")
+    target = target_rows[0]
+
+    owner_email = user.email
+    if not owner_email:
+        owner_auth = await db.auth.admin.get_user_by_id(str(user.id))
+        owner_email = owner_auth.user.email if owner_auth and owner_auth.user else None
+    if not owner_email:
+        raise HTTPException(400, "Owner email not found for password verification")
+
+    pwd_ok = await asyncio.to_thread(_verify_owner_password_sync, owner_email, body.password)
+    if not pwd_ok:
+        raise HTTPException(403, "Incorrect owner password")
+
+    if body.auth_method == "totp":
+        if user.aal != "aal2":
+            raise HTTPException(403, "Authenticator app (2FA) verification is required")
+    else:
+        code = (body.otp_code or "").strip()
+        if not code:
+            raise HTTPException(400, "6-digit email OTP code is required")
+        otp_rows = (
+            await db.table("email_verifications")
+            .select("*")
+            .eq("email", owner_email.lower())
+            .limit(1)
+            .execute()
+        ).data
+        if not otp_rows:
+            raise HTTPException(403, "No verification code found. Request a new code first.")
+        rec = otp_rows[0]
+        if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc):
+            raise HTTPException(403, "Verification code expired. Request a new code.")
+        if rec["otp_hash"] != _hash_otp(owner_email.lower(), code):
+            raise HTTPException(403, "Invalid verification code")
+        await db.table("email_verifications").delete().eq("email", owner_email.lower()).execute()
+
+    try:
+        await db.rpc("delete_employee_safely", {"p_user_id": str(user_id), "p_owner_id": oid}).execute()
+    except APIError as e:
+        if "delete_employee_safely" in (e.message or "") or e.code == "PGRST202":
+            for tbl, col in (
+                ("shift_swap_requests", "user_id"),
+                ("salary_payments", "user_id"),
+                ("attendance_logs", "user_id"),
+                ("employee_payroll_config", "user_id"),
+            ):
+                try:
+                    await db.table(tbl).delete().eq(col, str(user_id)).execute()
+                except APIError:
+                    pass
+            try:
+                await db.table("profiles").delete().eq("id", str(user_id)).eq("owner_id", oid).execute()
+            except APIError as del_err:
+                raise HTTPException(
+                    409,
+                    f"Cannot remove employee with historical stock records until migration 020_employee_delete_and_gap_reuse.sql is applied: {del_err.message}",
+                )
+        else:
+            raise HTTPException(400, f"Could not remove employee data: {e.message}")
+
+    try:
+        await db.auth.admin.delete_user(str(user_id))
+    except Exception as e:
+        raise HTTPException(400, f"Profile removed, but auth cleanup failed: {e}")
+
+    return {
+        "deleted": True,
+        "freed_employee_code": target.get("employee_code"),
+        "full_name": target.get("full_name"),
+    }
 
 
 @router.post("/invites", status_code=201)

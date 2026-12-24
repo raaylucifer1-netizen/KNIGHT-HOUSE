@@ -38,7 +38,11 @@ export const api = {
   post: async <T>(path: string, body: unknown): Promise<T> => (await request(path, { method: "POST", body: JSON.stringify(body) })).json(),
   put: async <T>(path: string, body: unknown): Promise<T> => (await request(path, { method: "PUT", body: JSON.stringify(body) })).json(),
   patch: async <T>(path: string, body: unknown): Promise<T> => (await request(path, { method: "PATCH", body: JSON.stringify(body) })).json(),
-  del: async (path: string): Promise<void> => { await request(path, { method: "DELETE" }); },
+  del: async <T = void>(path: string, body?: unknown): Promise<T> => {
+    const res = await request(path, { method: "DELETE", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  },
   async download(path: string, filename: string) {
     const url = URL.createObjectURL(await (await request(path)).blob());
     const a = Object.assign(document.createElement("a"), { href: url, download: filename });

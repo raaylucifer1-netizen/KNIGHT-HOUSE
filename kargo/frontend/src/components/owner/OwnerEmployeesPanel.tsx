@@ -1,8 +1,10 @@
 "use client";
-import { Copy, Link2, UserPlus } from "lucide-react";
+import { Copy, Link2, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useSession } from "@/components/layout/AppShell";
 import { api, stamp } from "@/lib/api";
 import type { Role, Warehouse } from "@/types/wms";
+import DeleteStaffModal from "./DeleteStaffModal";
 
 interface Employee {
   id: string;
@@ -20,12 +22,15 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
   warehouseFilter?: string;
   onAddClick: () => void;
 }) {
+  const { profile } = useSession();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [invRole, setInvRole] = useState<"gate" | "supervisor" | "manager">("gate");
   const [invWh, setInvWh] = useState(locations[0]?.id ?? "");
   const [inviteUrl, setInviteUrl] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -106,12 +111,17 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
         )}
       </div>
 
+      {notice && (
+        <p className="rounded-lg border border-ok/30 bg-ok/10 px-3 py-2 text-xs text-ok">
+          {notice}
+        </p>
+      )}
       {error && <p role="alert" className="text-xs text-crit">{error}</p>}
 
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
-            <tr>{["Emp ID", "Name", "Login Email", "Role", "Assigned Store / Warehouse", "Last Login"].map((h) => <th key={h} className="th">{h}</th>)}</tr>
+            <tr>{["Emp ID", "Name", "Login Email", "Role", "Assigned Store / Warehouse", "Last Login", "Actions"].map((h) => <th key={h} className="th">{h}</th>)}</tr>
           </thead>
           <tbody>
             {shown.map((emp) => (
@@ -147,12 +157,40 @@ export default function OwnerEmployeesPanel({ locations, warehouseFilter, onAddC
                   )}
                 </td>
                 <td className="td num text-xs text-muted">{emp.last_sign_in_at ? stamp(emp.last_sign_in_at) : "Never"}</td>
+                <td className="td">
+                  {emp.id === profile.id ? (
+                    <span className="num text-[11px] text-muted">YOU</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn min-h-[32px] border-crit/50 px-2.5 text-xs text-crit hover:bg-crit/10"
+                      onClick={() => { setError(""); setNotice(""); setDeleteTarget(emp); }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         {!shown.length && <p className="p-3 text-sm text-muted">No matching employees.</p>}
       </div>
+
+      {deleteTarget && (
+        <DeleteStaffModal
+          employee={deleteTarget}
+          ownerEmail={profile.email}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(freedCode, fullName) => {
+            setDeleteTarget(null);
+            setNotice(
+              `Removed ${fullName ?? "employee"} (${freedCode ?? "EMP"}). Existing Employee IDs remain unchanged, and ${freedCode ?? "this ID"} will be assigned to the next new employee.`,
+            );
+            load();
+          }}
+        />
+      )}
     </section>
   );
 }

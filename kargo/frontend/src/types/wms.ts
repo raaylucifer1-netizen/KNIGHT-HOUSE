@@ -13,6 +13,8 @@ export interface Profile {
   full_name: string;
   role: Role;
   warehouse_id: string | null;
+  email?: string | null;
+  employee_code?: string | null;
   subscription_tier?: SubscriptionTier;
   features?: Record<string, boolean>;
   seat_limit?: number | null;
